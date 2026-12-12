@@ -6,26 +6,50 @@ import contextlib
 import os
 import sys
 
+from aiohttp_socks import ProxyConnector, ProxyType
+
 from .parser import Proxy
 from .protocols import Protocol
 
 
-def raise_fd_limit_windows() -> None:
-    """Bump the WinSock file-descriptor limit on Windows.
+def raise_fd_limit() -> None:
+    """Raise the open-file limit so high concurrency does not fail with EMFILE."""
+    if sys.platform == "win32":
+        return  # asyncio's Proactor loop is not bound by the CRT descriptor limit
+    import resource
 
-    The default is 512, which is far too low for a 200-connection checker
-    pool. The hard cap is per-process; on most desktop SKUs we can take it to
-    8192. No-op on non-Windows.
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    target = 65536 if hard == resource.RLIM_INFINITY else min(hard, 65536)
+    if soft != resource.RLIM_INFINITY and soft < target:
+        with contextlib.suppress(OSError, ValueError):
+            resource.setrlimit(resource.RLIMIT_NOFILE, (target, hard))
+
+
+def cap_to_fd_limit(concurrency: int) -> int:
+    """Cap concurrency below the descriptor limit: EMFILE would look like a dead proxy."""
+    if sys.platform == "win32":
+        return concurrency
+    import resource
+
+    soft, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
+    return concurrency if soft == resource.RLIM_INFINITY else max(1, min(concurrency, soft - 100))
+
+
+def socks_connector(proxy: Proxy, protocol: Protocol) -> ProxyConnector:
+    """Connector for a SOCKS proxy.
+
+    SOCKS5 resolves names on the proxy (socks5h). SOCKS4 resolves them locally,
+    which works with both SOCKS4 and SOCKS4a servers.
     """
-    if sys.platform != "win32":
-        return
-    with contextlib.suppress(OSError, ImportError):
-        import ctypes
-
-        windll = ctypes.WinDLL("ws2_32", use_last_error=True)
-        # _setmaxstdio: bump CRT-level FILE* limit (0..2048 in modern CRT).
-        with contextlib.suppress(AttributeError):
-            windll._setmaxstdio(2048)
+    socks5 = protocol == Protocol.SOCKS5
+    return ProxyConnector(
+        proxy_type=ProxyType.SOCKS5 if socks5 else ProxyType.SOCKS4,
+        host=proxy.ip,
+        port=proxy.port,
+        username=proxy.user or None,
+        password=proxy.passwd or None,
+        rdns=socks5,
+    )
 
 
 def cpu_count() -> int:

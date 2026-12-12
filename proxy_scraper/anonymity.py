@@ -22,11 +22,10 @@ import asyncio
 from enum import Enum
 
 import aiohttp
-from aiohttp_socks import ProxyConnector
 
 from .parser import Proxy
 from .protocols import Protocol
-from .utils import proxy_url
+from .utils import proxy_url, socks_connector
 
 _HEADER_PROBE_URL = "http://httpbin.org/headers"
 
@@ -88,33 +87,34 @@ async def _direct_own_ip() -> str:
 async def _headers_via_proxy(proxy: Proxy, protocol: Protocol) -> dict[str, str] | None:
     try:
         connector: aiohttp.BaseConnector
+        proxy_arg = None
         if protocol == Protocol.HTTP:
-            from aiohttp import TCPConnector
-
-            connector = TCPConnector()
+            connector = aiohttp.TCPConnector()
+            proxy_arg = proxy_url(proxy, protocol)
         else:
-            connector = ProxyConnector.from_url(proxy_url(proxy, protocol))
+            connector = socks_connector(proxy, protocol)
         async with aiohttp.ClientSession(connector=connector) as session, session.get(
             _HEADER_PROBE_URL,
-            timeout=aiohttp.ClientTimeout(total=8.0, connect=4.0),
+            proxy=proxy_arg,
+            timeout=aiohttp.ClientTimeout(total=8.0),
             allow_redirects=False,
         ) as resp:
             if resp.status != 200:
                 return None
-            data = await resp.json()
+            data = await resp.json(content_type=None)
             return {k.lower(): str(v) for k, v in (data.get("headers") or {}).items()}
     except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError, Exception):
         return None
 
 
-async def classify_anonymity(proxy: Proxy, protocol: Protocol) -> Anonymity:
+async def classify_anonymity(proxy: Proxy, protocol: Protocol, *, own_ip: str = "") -> Anonymity:
     """Return the anonymity tier of the given proxy."""
     headers = await _headers_via_proxy(proxy, protocol)
     if not headers:
         return Anonymity.UNKNOWN
 
     # 1. Does the proxy forward our real IP?
-    own_ip = await _direct_own_ip()
+    own_ip = own_ip or await _direct_own_ip()
     if own_ip:
         for h in _LEAKING_HEADERS:
             value = headers.get(h, "")

@@ -126,6 +126,11 @@ def _split_top_level(text: str, sep: str) -> list[str]:
 class ScraperConfig:
     timeout: float = 15.0
     concurrency: int = 150
+    # Upstream proxy for fetching source lists, e.g.:
+    #   socks5://127.0.0.1:1080
+    #   http://user:pass@host:8080
+    # Empty = direct connection.
+    proxy: str = ""
 
 
 @dataclass

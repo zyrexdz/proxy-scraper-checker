@@ -19,13 +19,13 @@ import asyncio
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Callable
+from urllib.parse import urlsplit
 
 import aiohttp
-from aiohttp_socks import ProxyConnector
 
 from .parser import Proxy
 from .protocols import Protocol
-from .utils import proxy_url
+from .utils import proxy_url, socks_connector
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,15 +79,21 @@ async def _test_one(
     """Return True if the proxy can reach ``site`` without being blocked."""
     try:
         connector: aiohttp.BaseConnector
+        proxy_arg = None
         if proxy_url_str.startswith(("socks4://", "socks5://", "socks5h://")):
-            connector = ProxyConnector.from_url(proxy_url_str)
+            scheme = Protocol.parse(proxy_url_str.split("://", 1)[0])
+            parts = urlsplit(proxy_url_str)
+            connector = socks_connector(
+                Proxy(parts.hostname or "", parts.port or 0, parts.username or "", parts.password or ""),
+                scheme,
+            )
         else:
-            from aiohttp import TCPConnector
-
-            connector = TCPConnector()
+            connector = aiohttp.TCPConnector()
+            proxy_arg = proxy_url_str
         async with aiohttp.ClientSession(connector=connector) as session, session.get(
             site.url,
-            timeout=aiohttp.ClientTimeout(total=timeout, connect=min(4.0, timeout)),
+            proxy=proxy_arg,
+            timeout=aiohttp.ClientTimeout(total=timeout),
             allow_redirects=True,
             headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
         ) as resp:

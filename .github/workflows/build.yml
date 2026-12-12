@@ -30,7 +30,35 @@ jobs:
 
       - name: Build Standalone Executable
         run: |
-          pyinstaller --onefile --clean --name "ZyreProxyScraper" main.py
+          pyinstaller --onefile --clean --name "ZyreProxyScraper" `
+            --hidden-import=aiohttp `
+            --hidden-import=aiohttp_socks `
+            --hidden-import=aiohttp_socks.connector `
+            --hidden-import=rich `
+            --hidden-import=rich.console `
+            --hidden-import=rich.progress `
+            --hidden-import=rich.table `
+            --hidden-import=rich.live `
+            --hidden-import=proxy_scraper `
+            --hidden-import=proxy_scraper.cli `
+            --hidden-import=proxy_scraper.parser `
+            --hidden-import=proxy_scraper.scraper `
+            --hidden-import=proxy_scraper.sources `
+            --hidden-import=proxy_scraper.checker `
+            --hidden-import=proxy_scraper.config `
+            --hidden-import=proxy_scraper.output `
+            --hidden-import=proxy_scraper.ui `
+            --hidden-import=proxy_scraper.wizard `
+            --hidden-import=proxy_scraper.protocols `
+            --hidden-import=proxy_scraper.anonymity `
+            --hidden-import=proxy_scraper.geo `
+            --hidden-import=proxy_scraper.filter `
+            --hidden-import=proxy_scraper.utils `
+            --collect-all aiohttp `
+            --collect-all aiohttp_socks `
+            --collect-all rich `
+            --collect-all proxy_scraper `
+            main.py
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
@@ -43,5 +71,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist/ZyreProxyScraper.exe
+          generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

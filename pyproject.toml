@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zyre-proxy-scraper"
-version = "3.0.0"
+version = "3.3.1"
 description = "Async scraper and checker for free HTTP, SOCKS4, and SOCKS5 proxies. 250+ live sources, multi-judge validation, anonymity + geo tagging, JSON/CSV/TXT export."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -55,9 +55,9 @@ zyre-proxy-scraper = "proxy_scraper.cli:main"
 proxy-scraper-checker = "proxy_scraper.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/zyrexdz/proxy-scraper-checker"
-Issues = "https://github.com/zyrexdz/proxy-scraper-checker/issues"
-Changelog = "https://github.com/zyrexdz/proxy-scraper-checker/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/beatzip/proxy-scraper-checker"
+Issues = "https://github.com/beatzip/proxy-scraper-checker/issues"
+Changelog = "https://github.com/beatzip/proxy-scraper-checker/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 include = ["proxy_scraper*"]

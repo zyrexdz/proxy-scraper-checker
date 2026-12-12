@@ -1,122 +1,136 @@
-# Zyre Proxy Scraper &amp; Checker
+# Zyre Proxy Scraper & Checker
 
-Free public proxies change every day. Most lists give you a million IPs that
-don't work, in formats nobody's tools can read directly. Zyre fixes both:
-scrapes 150+ sources, checks each one against multiple judges, and writes
-the working set out in formats ready for whatever you run next.
+Free public proxies change every day. Most lists contain unstable endpoints
+and inconsistent formats. Zyre scrapes **262 distinct source endpoints**
+(235 default + 27 optional), preserves protocol metadata, removes duplicates
+within each protocol, checks candidates with protocol-specific handshakes, and
+exports the working set.
 
 ![preview](preview.gif)
+
+**Latest:** `v3.3.1` · Windows one-file EXE in
+[Releases](https://github.com/beatzip/proxy-scraper-checker/releases)
 
 ---
 
 ## What it does
 
-1. **Pulls** proxies from 150 live APIs and GitHub lists (HTTP, HTTPS,
-   SOCKS4, SOCKS5 — with auth where supported).
-2. **Checks** each one through a 2-sample latency test against 5 judge
-   servers, throwing out anything too slow or too flaky.
-3. **(Optional)** tags each working proxy with its country and whether it's
-   transparent / anonymous / elite.
-4. **Writes** everything to the format you pick — plain text, URL-form
-   proxy strings, JSON with metadata, or CSV.
+1. **Pulls** proxies from 262 distinct APIs, GitHub raw lists, and HTML sources
+   (HTTP/HTTPS, SOCKS4, SOCKS5 — with auth where supported).
+2. **Classifies candidates** from explicit URL schemes and JSON protocol
+   metadata. Plain `IP:PORT` rows inherit the source's declared protocol;
+   port numbers are never treated as proof of a protocol.
+3. **Deduplicates** candidates within each protocol, validates public IPv4
+   addresses, then checks each proxy with the corresponding protocol
+   handshake and multi-sample requests against several judges.
+4. **(Optional)** tags working proxies with country and anonymity
+   (transparent / anonymous / elite).
+5. **Writes** `txt`, `txt-url`, `json`, `csv`, or scheme-preserving `combined`
+   exports locally.
 
-No proxies found in the wild are stored or shared. The tool just queries
-public endpoints and writes files locally.
+Nothing is stored on a server. The tool only queries public endpoints and
+writes files on your machine.
+
+---
+
+## What's new in 3.x (fork highlights)
+
+| Area | Change |
+|------|--------|
+| **Sources** | 262 distinct configured endpoints; added MADEVAL, Dahono, Litport, ProxyScraper and GProxyNet feeds, and separated Geonode by protocol |
+| **Parsing** | URL schemes and JSON protocol metadata retained; untagged rows inherit the source's protocol, with no port-number guessing |
+| **Deduplication** | Duplicate `(IP, port, credentials)` entries collapse within each protocol across all sources |
+| **Output** | Raw scrape files are named `scraped_*`; checked files are `working_*`; generated protocol-specific filenames retain their protocol when re-imported |
+| **Checker** | Faster async path, high concurrency (1000+), soft→hard workflow friendly |
+| **Windows** | Proactor/`WinError 10054` noise suppressed; PyInstaller package layout fixed (`proxy_scraper` import) |
+| **CI** | Python 3.9 dropped where runners lack it; ruff/mypy cleanups; build workflow for Windows EXE |
 
 ---
 
 ## Installation
 
-Pick your platform:
-
 ### Windows
 
-```
-git clone https://github.com/zyrexdz/proxy-scraper-checker.git
+```bash
+git clone https://github.com/beatzip/proxy-scraper-checker.git
 cd proxy-scraper-checker
 setup.bat
 ```
 
-Or if you have Python installed:
+Or with Python already installed:
 
-```
+```bash
 pip install -r requirements.txt
 python main.py
 ```
 
-Or download the pre-built `ZyreProxyScraper.exe` from
-[Releases](https://github.com/zyrexdz/proxy-scraper-checker/releases) — no
+Or download the pre-built **`ZyreProxyScraper.exe`** from
+[Releases](https://github.com/beatzip/proxy-scraper-checker/releases) — no
 Python needed.
 
 ### Linux / macOS / WSL
 
 ```bash
-git clone https://github.com/zyrexdz/proxy-scraper-checker.git
+git clone https://github.com/beatzip/proxy-scraper-checker.git
 cd proxy-scraper-checker
 chmod +x setup.sh && ./setup.sh
 ```
 
-Or manually:
+Or:
 
 ```bash
 pip install -r requirements.txt
 python3 main.py
 ```
 
-Ubuntu users who hit a `externally-managed-environment` error from pip:
-
-```bash
-pip install --break-system-packages -r requirements.txt
-# or
-python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
-```
-
-Requires **Python 3.9 or newer**. Tested on Windows 11, Ubuntu 22.04,
-macOS 13.
+Requires **Python 3.10+** recommended (3.9 may still work in some setups).
+Tested on Windows 11, Ubuntu 22.04+, macOS.
 
 ---
 
 ## Using it
 
-### The wizard
+### Wizard
 
-Run `python main.py` with no flags and you'll get a 4-step wizard:
-
-```
-What next?
-  1  Scrape + validate       ← pulls fresh + checks (default)
-  2  Scrape only              ← pulls fresh, no checking, raw output
-  3  Validate a file          ← re-checks a list you already have
-  4  Quit
-
-Protocols          HTTP, SOCKS4, SOCKS5 (toggle with 1,2,3)
-Output formats     txt / txt-url / json / csv / combined
-Quality preset     ULTIMATE, BALANCED, RECOMMENDED, CATCH-ALL
-Target filter      Drop proxies banned on Cloudflare, Discord, etc.
-```
-
-Answer each one (or just press Enter for the default), then say `y` to run.
+Run `python main.py` (or the `.exe`) with no flags for a short interactive
+flow: scrape+check / scrape only / validate file, protocols, formats, preset.
 
 ### Common commands
 
 ```bash
-# One-shot, no prompts, sensible defaults.
+# One-shot defaults
 python main.py --non-interactive
 
-# JSON output, for piping into another tool.
+# Strict latency, high concurrency, URL form
+python main.py --non-interactive --preset ultimate --concurrency 1000 -f txt-url
+
+# Scrape only (raw candidates, not checked for reachability)
+python main.py --non-interactive --scrape-only -f txt
+# creates scraped_http_*.txt, scraped_socks4_*.txt, scraped_socks5_*.txt
+
+# Re-check an existing list
+python main.py working_http.txt --non-interactive --preset balanced --concurrency 1000
+
+# JSON for tooling
 python main.py --non-interactive --preset balanced -f json
-
-# Just HTTP, snappiest proxies only.
-python main.py --protocol http --preset ultimate -f txt-url
-
-# Re-validate a list you already have.
-python main.py proxies.txt --non-interactive
-
-# Include the experimental HTML scrapers (slower, more hits).
-python main.py --extra-sources
 ```
 
-### Use it as a Python library
+With the EXE on Windows:
+
+```text
+ZyreProxyScraper.exe --non-interactive --preset ultimate --concurrency 1000 -f txt-url
+ZyreProxyScraper.exe working_socks5.txt --non-interactive --preset balanced --concurrency 1000
+```
+
+Show version (must match the release tag, e.g. **3.3.1**):
+
+```bash
+python main.py --version
+# or
+ZyreProxyScraper.exe --version
+```
+
+### As a library
 
 ```python
 import asyncio
@@ -137,34 +151,36 @@ asyncio.run(main())
 
 ## Output formats
 
-Pick one or more with `-f`:
+| Format    | Example |
+|-----------|---------|
+| `txt`     | `1.2.3.4:8080`; one file per protocol |
+| `txt-url` | `socks5h://user:pass@5.6.7.8:1080`; scheme included |
+| `json`    | metadata + protocol + latency / country when enabled |
+| `csv`     | tabular export with protocol column |
+| `combined` | one mixed file with explicit URL schemes (protocol identity retained) |
 
-| Format     | One line per proxy looks like                                  |
-|------------|--------------------------------------------------------------|
-| `txt`      | `1.2.3.4:8080`                                                |
-| `txt-url`  | `socks5h://user:pass@5.6.7.8:1080` ← drop-in for `curl --proxy` |
-| `json`     | `{ "ip": "...", "port": ..., "latency_ms": 120, "country": "US" }` |
-| `csv`      | `ip,port,protocol,user,passwd,latency_ms,country,anonymity` |
-
-`txt` and `txt-url` write one file per protocol. `json`, `csv`, and
-`combined` write single files with everything.
+`--scrape` writes `scraped_*` candidate files and does **not** validate that
+they are reachable. The full scrape-and-check pipeline writes `working_*`
+files only for candidates that passed validation. The wizard's empty protocol
+selection means all three protocols. When re-importing this tool's generated
+`working_<protocol>_*` or `scraped_<protocol>_*` files, the filename preserves
+the protocol even when all protocols are selected. Arbitrary plain `IP:PORT`
+files do not contain protocol information and must be interpreted according to
+the selected protocol(s).
 
 ---
 
 ## Quality presets
 
-| Preset        | Timeout | Max ping | Tries | What it does                                 |
-|---------------|---------|----------|-------|----------------------------------------------|
-| **BALANCED**  | 6.0s    | 3.5s     | 2     | Best yield for the time. *(default)*         |
-| **ULTIMATE**  | 3.0s    | 1.5s     | 1     | Only the snappiest proxies — slow on big lists |
-| **RECOMMENDED** | 8.0s  | 6.0s     | 3     | Most working proxies, slowest                |
-| **CATCH-ALL** | 15.0s   | 12.0s    | 3     | Includes slow / distant proxies               |
+| Preset        | Timeout | Max ping | Tries | Role |
+|---------------|---------|----------|-------|------|
+| **BALANCED**  | 6.0s    | 3.5s     | 2     | Default yield/speed trade-off |
+| **ULTIMATE**  | 3.0s    | 1.5s     | 1     | Fastest only |
+| **RECOMMENDED** | 8.0s  | 6.0s     | 3     | More working, slower |
+| **CATCH-ALL** | 15.0s   | 12.0s    | 3     | Include slow / distant |
 
-For very large scrapes (500k+ candidates), start with **BALANCED**. If
-you only need a handful of elite proxies, switch to **ULTIMATE** and be
-patient.
-
-Override any value on the command line:
+For large candidate pools: scrape → soft check (recommended/catch-all) →
+optional hard pass (ultimate) on the survivors.
 
 ```bash
 python main.py --preset balanced --concurrency 500 --timeout 4 --retries 3
@@ -172,57 +188,24 @@ python main.py --preset balanced --concurrency 500 --timeout 4 --retries 3
 
 ---
 
-## Live dashboard
-
-When your terminal supports it, the checker runs under a multi-panel
-live display:
-
-```
-+----------------------------------------------------------------+
-|  ZYRE  VALIDATING    http,socks5    11,385 cpm                  |
-+----------------------------------------------------------------+
-| [=========================         ]  80.0%        |  Working    12
-|  80 of 100 checked                  |  Hit avg    15.0%
-| working: 12  hit: 15.0%  recent: 23% |  Hit recent 23.3%
-|                                     |  CPM        11,385
-| sources: 150  threads: 200          |  Progress   80.0%
-+-------------------------------------+-----------+
-+----- Events -----------------------------------------------+
-|  + 15:24:46  discord.com -> 200                             |
-|  x 15:24:46  spys.one timeout                               |
-+------------------------------------------------------------+
-```
-
-In CMD without ANSI (or when output is piped to a file), it falls back to
-plain one-line-per-update progress — no broken escape codes.
-
----
-
 ## Where the proxies come from
 
-74 HTTP + 35 SOCKS4 + 41 SOCKS5 = 150 standard sources (158 if you opt in
-to the experimental HTML scrapers via `--extra-sources`).
+**262 distinct source endpoints** (235 default + 27 optional; exact duplicate
+URL/protocol registrations removed), including:
 
-Mix of:
-- **APIs** — Proxyscrape v2/v4, OpenProxy, Geonode, Proxifly, PubProxy,
-  Imtaqin, Proxyscan
-- **GitHub lists** — TheSpeedX, monosans, ShiftyTR, Clarketm, roosterkid,
-  vakhov, zevtyardt, prxchk, ALIILAPRO, hookzof, jetkai, proxy4parsing,
-  proxifly, VPSLabCloud, adasd223, dpangestuw, r00tee, gfpcom, mmpx12,
-  iplocate, hproxy-com, SoliSpirit, databay-labs, ProxyScrape,
-  proxygenerator1, vmheaven, xyzs996, elliottophellia, ClearProxy,
-  openproxyhub, rix4uni, Thordata, saisuiu
+- **APIs** — ProxyScrape v2/v4, Geonode, Proxifly, HProxy, ProxMint, ProxyWing, OpenProxyList, proxy-list.download, …
+- **GitHub raw** — TheSpeedX, monosans, FusionProxies, proxio-io, MADEVAL, Dahono, Litport, ProxyScraper, GProxyNet, maximilianfeix / proxy-scraper.de, proxy-free, stormsia, Vann-Dev, clarketm, hookzof, databay-labs, hproxy-com, and many others
+- **Classic list sites** — free-proxy-list.net, sslproxies, us-proxy, socks-proxy, Spys.one (where parsers apply)
 
-Each source's success / failure history is persisted to
-`sources_health.json`. Sources that fail 5 times in a row are auto-skipped
-on the next run, so dead endpoints stop slowing you down without you
-having to maintain the list.
+Source health is tracked in `sources_health.json`; after five consecutive
+failures a source is temporarily skipped for one hour, then retried so a
+temporarily unavailable feed can recover automatically.
 
 ---
 
 ## Configuration (optional)
 
-Drop a `config.toml` next to `main.py` to set defaults:
+`config.toml` next to `main.py`:
 
 ```toml
 [scraper]
@@ -244,29 +227,20 @@ enabled = true
 targets = ["Cloudflare", "Discord"]
 ```
 
-Or via environment variables (`ZPS_` prefix):
-
-```bash
-ZPS_CHECKER_TIMEOUT=5.0
-ZPS_OUTPUT_FORMATS="txt,json"
-```
+Env overrides use the `ZPS_` prefix, e.g. `ZPS_CHECKER_TIMEOUT=5.0`.
 
 ---
 
 ## Privacy
 
-Zyre doesn't run its own proxy network and doesn't store anything from any
-source. It only:
+Zyre does not run a proxy network and does not store your traffic. It only:
 
-- pulls from public APIs and GitHub raw files,
-- sends a few HTTP requests per candidate through a rotating judge set
-  (api.ipify.org, checkip.amazonaws.com, ifconfig.me, ifconfig.io,
-  httpbin.org), and
-- optionally queries ip-api.com (45 req/min free tier) for the ISO country
-  code of working proxies.
+- fetches public lists / APIs,
+- probes candidates via judges (ipify, AWS checkip, ifconfig, httpbin, …),
+- optionally looks up country for **working** proxies (ip-api free tier).
 
-Nothing leaves your machine except those queries, and nothing about you
-gets stored.
+Public free proxies are unstable and may log or alter traffic — do not use
+them for accounts, payments, or private data.
 
 ---
 
@@ -274,12 +248,12 @@ gets stored.
 
 ```bash
 pip install -e ".[dev]"
-pytest             # 61 tests, no network required
+pytest
 ruff check .
 mypy proxy_scraper
 ```
 
-Adding a source is a one-line edit to `proxy_scraper/sources.py`:
+Add a source in `proxy_scraper/sources.py`:
 
 ```python
 Source("https://raw.githubusercontent.com/<user>/<repo>/main/list.txt", Protocol.HTTP)

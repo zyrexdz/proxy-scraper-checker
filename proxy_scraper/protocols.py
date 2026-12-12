@@ -1,9 +1,9 @@
 """Protocol constants and parsing.
 
-A "protocol" identifies the wire-level scheme a proxy speaks: http(s), socks4,
-or socks5. The scraper is protocol-agnostic at the URL level — sources are
-tagged with a protocol bucket so the checker can route the right scheme — but
-in practice most public lists mix HTTP and HTTPS together under the http bucket.
+Buckets (one output file each):
+  - http   ← http:// and https://
+  - socks4 ← socks4:// and socks4a://
+  - socks5 ← socks5:// and socks5h://
 """
 
 from __future__ import annotations
@@ -13,11 +13,7 @@ from typing import Final
 
 
 class Protocol(str, Enum):
-    """Supported proxy protocols.
-
-    Inheriting from ``str`` lets these values be used directly in URL builders
-    (``f"{proto}://{addr}"``) and in equality checks against raw strings.
-    """
+    """Wire-level protocol bucket for scrape/check/export."""
 
     HTTP = "http"
     SOCKS4 = "socks4"
@@ -25,36 +21,44 @@ class Protocol(str, Enum):
 
     @property
     def scheme(self) -> str:
-        """Return the URL scheme used by ``requests``/``aiohttp`` for this protocol."""
+        """URL scheme for aiohttp / aiohttp-socks."""
         return {
-            Protocol.HTTP: "http",  # covers both http:// and https://
+            Protocol.HTTP: "http",
             Protocol.SOCKS4: "socks4",
-            Protocol.SOCKS5: "socks5h",  # 'h' = resolve hostnames remotely
+            Protocol.SOCKS5: "socks5h",  # remote DNS
         }[self]
 
     @property
     def label(self) -> str:
-        """Human-facing display name."""
         return {
             Protocol.HTTP: "HTTP",
             Protocol.SOCKS4: "SOCKS4",
             Protocol.SOCKS5: "SOCKS5",
         }[self]
 
+    @property
+    def file_stem(self) -> str:
+        """Filename token: working_http / working_socks4 / working_socks5."""
+        return self.value
+
     @classmethod
     def parse(cls, raw: str) -> Protocol:
-        """Parse a user-provided string (``"http"``, ``"socks5"``, ``"HTTPS"``).
-
-        Whitespace and case are ignored. Raises ``ValueError`` for unknown input.
-        """
-        norm = raw.strip().lower().replace(" ", "")
-        if norm in ("http", "https"):
+        """Map aliases into the three buckets."""
+        norm = raw.strip().lower().replace(" ", "").replace("_", "")
+        if norm in ("http", "https", "httphttps", "http/https"):
             return cls.HTTP
         if norm in ("socks4", "socks4a"):
             return cls.SOCKS4
-        if norm in ("socks5", "socks5h"):
+        if norm in ("socks5", "socks5h", "socks"):
             return cls.SOCKS5
         raise ValueError(f"unknown proxy protocol: {raw!r}")
+
+    @classmethod
+    def from_scheme(cls, scheme: str) -> Protocol | None:
+        try:
+            return cls.parse(scheme)
+        except ValueError:
+            return None
 
 
 ALL_PROTOCOLS: Final[tuple[Protocol, ...]] = (
@@ -62,3 +66,13 @@ ALL_PROTOCOLS: Final[tuple[Protocol, ...]] = (
     Protocol.SOCKS4,
     Protocol.SOCKS5,
 )
+
+# Aliases documented for CLI/help
+SCHEME_ALIASES: Final[dict[str, Protocol]] = {
+    "http": Protocol.HTTP,
+    "https": Protocol.HTTP,
+    "socks4": Protocol.SOCKS4,
+    "socks4a": Protocol.SOCKS4,
+    "socks5": Protocol.SOCKS5,
+    "socks5h": Protocol.SOCKS5,
+}

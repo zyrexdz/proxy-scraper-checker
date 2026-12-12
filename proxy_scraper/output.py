@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import csv
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import date
 from pathlib import Path
 
@@ -46,7 +46,7 @@ def write_txt(
     for proto, addrs in bucket.items():
         if not addrs:
             continue
-        path = _today_name(f"working_{proto.label.lower()}", "txt", out_dir)
+        path = _today_name(f"working_{proto.file_stem}", "txt", out_dir)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("\n".join(sorted(set(addrs))) + "\n", encoding="utf-8")
         out.append(path)
@@ -70,7 +70,7 @@ def write_txt_url(
     for proto, urls in bucket.items():
         if not urls:
             continue
-        path = _today_name(f"working_{proto.label.lower()}_url", "txt", out_dir)
+        path = _today_name(f"working_{proto.file_stem}_url", "txt", out_dir)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("\n".join(sorted(set(urls))) + "\n", encoding="utf-8")
         out.append(path)
@@ -107,7 +107,7 @@ def write_csv(
         writer = csv.DictWriter(fh, fieldnames=fieldnames, extrasaction="ignore")
         writer.writeheader()
         for row in rows:
-            row["protocol"] = row["protocol"]  # keep as string
+            row["protocol"] = row["protocol"]
             writer.writerow(row)
     return [path]
 
@@ -116,7 +116,7 @@ def write_combined(
     results: Iterable[CheckResult], out_dir: Path | None = None
 ) -> list[Path]:
     """Write a single TXT file with every working proxy, all protocols mixed."""
-    lines = sorted({_addr_line(r.proxy) for r in results if r.ok})
+    lines = sorted({r.proxy.to_url(r.protocol) for r in results if r.ok})
     if not lines:
         return []
     path = _today_name("working_all", "txt", out_dir)
@@ -125,13 +125,89 @@ def write_combined(
     return [path]
 
 
+def write_scraped(
+    proxies_by_protocol: Mapping[Protocol, set[Proxy]],
+    *,
+    formats: list[str],
+    out_dir: Path | None = None,
+) -> list[Path]:
+    """Write unvalidated scrape results with filenames that cannot imply they work."""
+    written: list[Path] = []
+    rows = [
+        (protocol, proxy)
+        for protocol, proxies in proxies_by_protocol.items()
+        for proxy in proxies
+    ]
+    rows.sort(key=lambda item: (item[0].value, item[1].ip, item[1].port, item[1].user))
+    if not rows:
+        return written
+
+    for fmt in formats:
+        if fmt in ("txt", "txt-url"):
+            for protocol in sorted(proxies_by_protocol, key=lambda p: p.value):
+                proxies = proxies_by_protocol[protocol]
+                if not proxies:
+                    continue
+                stem = f"scraped_{protocol.value}"
+                if fmt == "txt-url":
+                    stem += "_url"
+                    lines = sorted(proxy.to_url(protocol) for proxy in proxies)
+                else:
+                    lines = sorted(_addr_line(proxy) for proxy in proxies)
+                path = _today_name(stem, "txt", out_dir)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                written.append(path)
+        elif fmt == "json":
+            path = _today_name("scraped_all", "json", out_dir)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            data = [
+                {
+                    "ip": proxy.ip,
+                    "port": proxy.port,
+                    "protocol": protocol.value,
+                    "user": proxy.user,
+                    "passwd": proxy.passwd,
+                    "validated": False,
+                }
+                for protocol, proxy in rows
+            ]
+            path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+            written.append(path)
+        elif fmt == "csv":
+            path = _today_name("scraped_all", "csv", out_dir)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("w", newline="", encoding="utf-8") as fh:
+                writer = csv.DictWriter(
+                    fh,
+                    fieldnames=["ip", "port", "protocol", "user", "passwd", "validated"],
+                )
+                writer.writeheader()
+                for protocol, proxy in rows:
+                    writer.writerow({
+                        "ip": proxy.ip,
+                        "port": proxy.port,
+                        "protocol": protocol.value,
+                        "user": proxy.user,
+                        "passwd": proxy.passwd,
+                        "validated": False,
+                    })
+            written.append(path)
+        elif fmt == "combined":
+            path = _today_name("scraped_all", "txt", out_dir)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            lines = sorted({proxy.to_url(protocol) for protocol, proxy in rows})
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            written.append(path)
+    return written
+
+
 def _addr_line(p: Proxy) -> str:
     if p.has_auth:
         return f"{p.user}:{p.passwd}@{p.ip}:{p.port}"
     return f"{p.ip}:{p.port}"
 
 
-# Format registry — used by the CLI to map user-friendly names to writers.
 WRITERS = {
     "txt": write_txt,
     "txt-url": write_txt_url,

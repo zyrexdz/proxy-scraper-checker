@@ -135,3 +135,31 @@ def test_scrape_message_singular_plural() -> None:
     assert _scrape_status_line(1, ["http"]) == "Scraping 1 source across 1 protocol."
     assert _scrape_status_line(150, ["http", "socks4", "socks5"]) == "Scraping 150 sources across 3 protocols."
     assert _scrape_status_line(2, ["http"]) == "Scraping 2 sources across 1 protocol."
+
+
+def test_generated_protocol_file_keeps_its_protocol_with_all_selected(tmp_path: Path) -> None:
+    from proxy_scraper.cli import _parse_input_file
+    from proxy_scraper.parser import Proxy
+    from proxy_scraper.protocols import Protocol
+
+    path = tmp_path / "working_socks5_2026-12-07.txt"
+    path.write_text("1.2.3.4:1080\n", encoding="utf-8")
+    parsed = _parse_input_file(path, list(ALL_PROTOCOLS))
+    assert parsed == {Protocol.SOCKS5: {Proxy("1.2.3.4", 1080)}}
+
+
+def test_combined_file_preserves_explicit_schemes(tmp_path: Path) -> None:
+    from proxy_scraper.cli import _parse_input_file
+    from proxy_scraper.parser import Proxy
+    from proxy_scraper.protocols import Protocol
+
+    path = tmp_path / "working_all_2026-12-07.txt"
+    path.write_text(
+        "http://1.2.3.4:80\nsocks5h://5.6.7.8:1080\n",
+        encoding="utf-8",
+    )
+    parsed = _parse_input_file(path, list(ALL_PROTOCOLS))
+    assert parsed == {
+        Protocol.HTTP: {Proxy("1.2.3.4", 80)},
+        Protocol.SOCKS5: {Proxy("5.6.7.8", 1080)},
+    }
