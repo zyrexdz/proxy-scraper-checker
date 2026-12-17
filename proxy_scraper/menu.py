@@ -2,10 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from rich import box
 from rich.console import Console, Group
-from rich.live import Live
-from rich.panel import Panel
 from rich.prompt import Prompt
 from rich.table import Table
 from rich.text import Text
@@ -16,75 +13,48 @@ from . import keys, theme
 @dataclass(frozen=True)
 class Choice:
     label: str
-    hint: str = ""
     detail: str = ""
-    value: object = None
 
-def _render_choices(
+
+def _body(
     choices: list[Choice],
     cursor: int,
     *,
-    title: str,
     selected: set[int] | None,
     multi: bool,
-    footer: str,
-) -> Panel:
+) -> Table:
     table = Table(
-        box=box.SIMPLE,
+        box=None,
         show_header=False,
         show_edge=False,
         pad_edge=False,
         expand=True,
         padding=(0, 1),
     )
-    table.add_column("mark", width=3, no_wrap=True)
+    table.add_column("ptr", width=1, no_wrap=True)
+    if multi:
+        table.add_column("mark", width=1, no_wrap=True)
     table.add_column("label", no_wrap=True)
-    table.add_column("detail", ratio=1)
-    g = theme.glyphs()
+    table.add_column("detail", ratio=1, style=theme.MUTED)
 
     for index, choice in enumerate(choices):
         active = index == cursor
-        if multi and selected is not None:
-            mark = theme.badge("x", "good") if index in selected else Text("   ")
+        ptr = Text(">" if active else " ", style=theme.GREEN)
+        label = Text(choice.label, style=f"bold {theme.GREEN}" if active else theme.WHITE)
+        if multi:
+            checked = "x" if index in (selected or set()) else " "
+            table.add_row(ptr, Text(checked, style=theme.GREEN), label, choice.detail)
         else:
-            mark = Text("   ")
-        label_style = f"bold {theme.GREEN}" if active else f"bold {theme.WHITE}"
-        if active:
-            mark = Text(f" {g['active']} ", style=f"bold {theme.GREEN}")
-        detail_style = theme.MUTED
-        label_text = choice.label
-        if active:
-            label_text = choice.label
-        table.add_row(
-            mark,
-            Text(label_text, style=label_style),
-            Text(choice.detail or choice.hint, style=detail_style),
-        )
+            table.add_row(ptr, label, choice.detail)
+    return table
 
-    legend = Text()
-    legend.append("  ", style=theme.DIM)
-    legend.append(g["arrow"], style=theme.MUTED)
-    legend.append(" / ", style=theme.DIM)
-    legend.append(g["arrow"], style=theme.MUTED)
-    legend.append(" move", style=theme.MUTED)
+
+def _hint(multi: bool) -> str:
+    common = "up/down move   enter pick   esc back"
     if multi:
-        legend.append("   space", style=f"bold {theme.CYAN}")
-        legend.append(" toggle", style=theme.MUTED)
-        legend.append("   a", style=f"bold {theme.CYAN}")
-        legend.append(" all/none", style=theme.MUTED)
-    legend.append("   enter", style=f"bold {theme.CYAN}")
-    legend.append(" confirm", style=theme.MUTED)
-    legend.append("   esc", style=f"bold {theme.CYAN}")
-    legend.append(" back", style=theme.MUTED)
+        return "up/down move   space toggle   a all/none   enter confirm   esc back"
+    return common
 
-    head = Text(title, style=f"bold {theme.WHITE}")
-    return Panel(
-        Group(head, Text(""), table, Text(""), legend),
-        box=box.ROUNDED,
-        border_style=theme.BORDER,
-        padding=(0, 1),
-        subtitle=f"[{theme.MUTED}]{footer}[/]" if footer else None,
-    )
 
 def choose(
     console: Console,
@@ -93,7 +63,7 @@ def choose(
     *,
     multi: bool = False,
     preselect: list[int] | None = None,
-    footer: str = "",
+    hint: str = "",
     fallback_prompt: str = "> choice",
     fallback_default: str = "1",
 ) -> list[int] | int | None:
@@ -106,18 +76,19 @@ def choose(
 
     cursor = 0
     selected: set[int] = set(preselect or [])
-    with reader, Live(
-        _render_choices(choices, cursor, title=title, selected=selected, multi=multi, footer=footer),
-        console=console,
-        refresh_per_second=30,
-        transient=True,
-        auto_refresh=False,
-    ) as live:
+
+    def frame() -> theme.Panel:
+        return theme.menu_frame(
+            title,
+            Group(_body(choices, cursor, selected=selected, multi=multi)),
+            hint=hint or _hint(multi),
+        )
+
+    from rich.live import Live
+
+    with reader, Live(frame(), console=console, transient=True, auto_refresh=False) as live:
         while True:
-            live.update(
-                _render_choices(choices, cursor, title=title, selected=selected, multi=multi, footer=footer),
-                refresh=True,
-            )
+            live.update(frame(), refresh=True)
             key = reader.read_key()
             if key == keys.UP:
                 cursor = (cursor - 1) % len(choices)
@@ -137,6 +108,7 @@ def choose(
             elif key in (keys.ESCAPE, "q"):
                 return [] if multi else None
 
+
 def _fallback(
     choices: list[Choice],
     *,
@@ -151,10 +123,11 @@ def _fallback(
     parts = [part.strip() for part in raw.split(",") if part.strip()]
     picked: list[int] = []
     for part in parts:
-        if part.isdigit():
-            index = int(part) - 1
-            if 0 <= index < len(choices) and index not in picked:
-                picked.append(index)
+        if not part.isdigit():
+            continue
+        index = int(part) - 1
+        if 0 <= index < len(choices) and index not in picked:
+            picked.append(index)
     if multi:
         return sorted(picked)
     return picked[0] if picked else 0

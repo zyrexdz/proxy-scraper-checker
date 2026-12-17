@@ -28,10 +28,12 @@ _USER_AGENTS: tuple[str, ...] = (
 
 _ua_cycle = cycle(_USER_AGENTS)
 
+
 def _pick_headers(source: Source) -> dict[str, str]:
     base = {"User-Agent": next(_ua_cycle)}
     base.update(source.headers)
     return base
+
 
 async def _fetch_one(
     session: aiohttp.ClientSession,
@@ -67,6 +69,7 @@ async def _fetch_one(
     else:
         health.record_failure(source)
     return parsed
+
 
 async def scrape(
     sources: Iterable[Source],

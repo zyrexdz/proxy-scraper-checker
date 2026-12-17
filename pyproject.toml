@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zyre-proxy-scraper"
-version = "3.1.0"
+version = "3.2.0"
 description = "Async scraper and checker for free HTTP, SOCKS4, and SOCKS5 proxies. 250+ live sources, multi-judge validation, anonymity + geo tagging, JSON/CSV/TXT export."
 readme = "README.md"
 license = { file = "LICENSE" }

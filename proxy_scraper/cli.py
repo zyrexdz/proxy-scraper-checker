@@ -32,11 +32,8 @@ from .providers import (
 )
 from .scraper import scrape
 from .sources import SourceHealthBook
+from .theme import CYAN, GREEN, MUTED, RED
 from .ui import (
-    CYAN,
-    GREEN,
-    MUTED,
-    RED,
     SimpleDashboard,
     SimpleProgress,
     banner,
@@ -106,7 +103,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--non-interactive", action="store_true", help="Disable all prompts; use defaults / config."
     )
     parser.add_argument("--no-color", action="store_true", help="Disable Rich colors.")
-    parser.add_argument("--extra-sources", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "--reset-health", action="store_true", help="Forget the source health ledger before scraping."
     )
@@ -170,7 +166,6 @@ async def _do_scrape(
     protocols: list[Protocol],
     config: Config,
     *,
-    include_extra: bool,
     reset_health: bool = False,
     providers: list[str] | None = None,
 ) -> dict[Protocol, set[Proxy]]:
@@ -372,7 +367,6 @@ async def cmd_scrape(args: argparse.Namespace) -> int:
     out = await _do_scrape(
         protocols,
         cfg,
-        include_extra=args.extra_sources,
         reset_health=getattr(args, "reset_health", False),
         providers=providers,
     )
@@ -424,7 +418,6 @@ async def cmd_run(args: argparse.Namespace) -> int:
     scraped = await _do_scrape(
         protocols,
         cfg,
-        include_extra=args.extra_sources,
         reset_health=getattr(args, "reset_health", False),
         providers=providers,
     )
@@ -476,16 +469,15 @@ def print_providers(protocols: list[Protocol] | None = None, selected: list[str]
         bad = unknown_providers(selected)
         if bad:
             console.print(f"[yellow]Unknown provider(s): {', '.join(bad)}[/yellow]")
-    chosen = {name.lower() for name in selected} if selected else None
+    wanted = {n.lower() for n in selected} if selected else None
+    chosen = {i for i, stat in enumerate(stats) if wanted and stat.name.lower() in wanted} if wanted else None
     console.print(theme.provider_table(stats, selected=chosen))
-    console.print()
-    console.print(theme.provider_bars(stats, top=12, selected=chosen))
-    total_sources = sum(len(stat.sources) for stat in stats if chosen is None or stat.name.lower() in chosen)
-    total_est = sum(stat.estimated for stat in stats if chosen is None or stat.name.lower() in chosen)
+    total_sources = sum(len(stat.sources) for i, stat in enumerate(stats) if chosen is None or i in chosen)
+    total_est = sum(stat.estimated for i, stat in enumerate(stats) if chosen is None or i in chosen)
     console.print()
     console.print(
-        f"  [bold {GREEN}]{total_sources}[/bold {GREEN}] sources selected  -  "
-        f"[bold {theme.AMBER}]{total_est:,}[/] last-known proxies"
+        f"  {total_sources} sources, ~{total_est:,} last-known proxies",
+        style=theme.AMBER,
     )
     return 0
 

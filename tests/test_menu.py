@@ -43,8 +43,13 @@ def test_empty_choices():
 
 def test_render_choices_markup():
     choices = [menu.Choice("A", detail="x"), menu.Choice("B")]
-    panel = menu._render_choices(choices, 0, title="T", selected={0}, multi=True, footer="hint")
-    assert panel is not None
+    body = menu._body(choices, 0, selected={0}, multi=True)
+    assert body is not None
+
+
+def test_render_choices_single():
+    choices = [menu.Choice("A", detail="x"), menu.Choice("B")]
+    assert menu._body(choices, 0, selected=None, multi=False) is not None
 
 
 def test_keys_keyreader_non_interactive():

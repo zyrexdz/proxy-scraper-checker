@@ -38,6 +38,7 @@ _KV_RE = re.compile(r"^\s*([A-Za-z_][\w.-]*)\s*=\s*(.+?)\s*$")
 _TABLE_RE = re.compile(r"^\s*\[([A-Za-z_][\w.-]*)\]\s*$")
 _LIST_RE = re.compile(r"^\s*\[(.+)\]\s*$")
 
+
 def _parse_value(raw: str) -> Any:
     raw = raw.strip()
     if raw.startswith('"') and raw.endswith('"'):
@@ -60,6 +61,7 @@ def _parse_value(raw: str) -> Any:
         pass
     return raw  # leave as string
 
+
 def _parse_toml_minimal(text: str) -> dict[str, Any]:
     """Parse a tiny subset of TOML: tables, scalar values, list literals.
 
@@ -68,15 +70,17 @@ def _parse_toml_minimal(text: str) -> dict[str, Any]:
     """
     root: dict[str, Any] = {}
     table: dict[str, Any] = root
-    table_name: str | None = None
     for line in text.splitlines():
         line = line.split("#", 1)[0].rstrip()
         if not line:
             continue
         if m := _TABLE_RE.match(line):
-            table_name = m.group(1)
-            root[table_name] = root.get(table_name, {})
-            table = root[table_name]
+            name = m.group(1)
+            section = root.get(name)
+            if not isinstance(section, dict):
+                section = {}
+                root[name] = section
+            table = section
             continue
         if m := _KV_RE.match(line):
             key, raw = m.group(1), m.group(2)
@@ -88,6 +92,7 @@ def _parse_toml_minimal(text: str) -> dict[str, Any]:
             else:
                 table[key] = _parse_value(raw)
     return root
+
 
 def _split_top_level(text: str, sep: str) -> list[str]:
     """Split on ``sep`` while respecting bracket nesting and quoting."""
@@ -118,10 +123,12 @@ def _split_top_level(text: str, sep: str) -> list[str]:
         parts.append("".join(buf))
     return parts
 
+
 @dataclass
 class ScraperConfig:
     timeout: float = 15.0
     concurrency: int = 150
+
 
 @dataclass
 class CheckerConfig:
@@ -131,11 +138,13 @@ class CheckerConfig:
     max_latency_ms: float = 5000.0
     two_sample: bool = True
 
+
 @dataclass
 class OutputConfig:
     formats: list[str] = field(default_factory=lambda: ["txt"])
     out_dir: str = "."
     combined: bool = False
+
 
 @dataclass
 class FilterConfig:
@@ -143,14 +152,17 @@ class FilterConfig:
     targets: list[str] = field(default_factory=list)
     timeout: float = 8.0
 
+
 @dataclass
 class EnrichmentConfig:
     anonymity: bool = False
     geo: bool = False
 
+
 @dataclass
 class SourcesConfig:
     providers: list[str] = field(default_factory=list)
+
 
 @dataclass
 class Config:

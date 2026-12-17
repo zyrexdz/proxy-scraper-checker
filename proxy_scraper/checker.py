@@ -32,6 +32,7 @@ LATENCY_VARIANCE_MULTIPLIER: float = 2.5
 LATENCY_VARIANCE_FLOOR_MS: float = 150.0
 INF = float("inf")
 
+
 @dataclass
 class CheckResult:
     proxy: Proxy
@@ -55,6 +56,7 @@ class CheckResult:
             "country": self.country,
         }
 
+
 def _connector_for(protocol: Protocol, proxy: Proxy) -> aiohttp.BaseConnector | None:
     if protocol == Protocol.HTTP:
         return None
@@ -62,11 +64,13 @@ def _connector_for(protocol: Protocol, proxy: Proxy) -> aiohttp.BaseConnector | 
         return ProxyConnector.from_url(proxy_url(proxy, protocol))
     raise ValueError(f"unsupported protocol: {protocol}")
 
+
 def _session_for(proxy: Proxy, protocol: Protocol) -> aiohttp.ClientSession:
     connector = _connector_for(protocol, proxy)
     if connector is None:
         return aiohttp.ClientSession()
     return aiohttp.ClientSession(connector=connector)
+
 
 def _is_ip(raw: bytes) -> bool:
     text = raw.decode("ascii", "ignore").strip()
@@ -78,6 +82,7 @@ def _is_ip(raw: bytes) -> bool:
         return False
     return True
 
+
 async def _sample_judge(
     proxy: Proxy,
     protocol: Protocol,
@@ -88,9 +93,7 @@ async def _sample_judge(
 ) -> float:
     start = time.perf_counter()
     own_session = session is None
-    active_session: aiohttp.ClientSession = (
-        session if session is not None else _session_for(proxy, protocol)
-    )
+    active_session: aiohttp.ClientSession = session if session is not None else _session_for(proxy, protocol)
     request_kwargs: dict = {}
     if protocol == Protocol.HTTP:
         request_kwargs["proxy"] = proxy_url(proxy, protocol)
@@ -112,6 +115,7 @@ async def _sample_judge(
         if own_session:
             await active_session.close()
     return (time.perf_counter() - start) * 1000.0
+
 
 async def _check_proxy(
     proxy: Proxy,
@@ -136,9 +140,7 @@ async def _check_proxy(
                 remaining = deadline - time.monotonic()
                 if remaining <= 0.05:
                     break
-                elapsed = await _sample_judge(
-                    proxy, protocol, judge_url, timeout=remaining, session=session
-                )
+                elapsed = await _sample_judge(proxy, protocol, judge_url, timeout=remaining, session=session)
                 if elapsed == INF:
                     break
                 samples.append(elapsed)
@@ -164,6 +166,7 @@ async def _check_proxy(
         samples_ms=tuple(samples),
         ok=True,
     )
+
 
 async def _run_pool(
     items: list,
@@ -201,17 +204,17 @@ async def _run_pool(
     await asyncio.gather(*(worker(i) for i in range(worker_count)))
     return results
 
+
 async def tcp_reachable(proxy: Proxy, timeout: float) -> bool:
     try:
-        _, writer = await asyncio.wait_for(
-            asyncio.open_connection(proxy.ip, proxy.port), timeout
-        )
+        _, writer = await asyncio.wait_for(asyncio.open_connection(proxy.ip, proxy.port), timeout)
     except (OSError, asyncio.TimeoutError, ValueError):
         return False
     writer.close()
     with contextlib.suppress(OSError):
         await writer.wait_closed()
     return True
+
 
 async def prefilter(
     proxies: dict[Protocol, set[Proxy]],
@@ -245,10 +248,8 @@ async def prefilter(
         return proxy, ok
 
     await _run_pool(targets, handler, concurrency=concurrency)
-    return {
-        proto: {p for p in items if (p.ip, p.port) in alive}
-        for proto, items in proxies.items()
-    }
+    return {proto: {p for p in items if (p.ip, p.port) in alive} for proto, items in proxies.items()}
+
 
 async def check_all(
     proxies: dict[Protocol, set[Proxy]],
@@ -277,6 +278,7 @@ async def check_all(
 
     return await _run_pool(work, handler, concurrency=concurrency, progress_cb=progress_cb)
 
+
 async def enrich_results(
     results: Iterable[CheckResult],
     *,
@@ -296,6 +298,7 @@ async def enrich_results(
 
     return list(results)
 
+
 async def _annotate_anonymity(results: list[CheckResult]) -> None:
     sem = asyncio.Semaphore(80)
 
@@ -304,6 +307,7 @@ async def _annotate_anonymity(results: list[CheckResult]) -> None:
             r.anonymity = await classify_anonymity(r.proxy, r.protocol)
 
     await asyncio.gather(*(run(r) for r in results))
+
 
 async def _annotate_geo(results: list[CheckResult], *, concurrency: int) -> None:
     by_ip = {r.proxy.ip: r for r in results}

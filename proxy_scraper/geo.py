@@ -10,6 +10,7 @@ _FIELDS = "status,countryCode,query"
 _BATCH_SIZE = 100
 _RATE_LIMIT_PER_MINUTE = 45
 
+
 class _RateLimiter:
     def __init__(self, rate_per_minute: int) -> None:
         self._interval = 60.0 / max(1, rate_per_minute)
@@ -24,6 +25,7 @@ class _RateLimiter:
             self._next_at = max(now, self._next_at) + self._interval
         if wait > 0:
             await asyncio.sleep(wait)
+
 
 async def _one_batch(session: aiohttp.ClientSession, ips: list[str]) -> dict[str, str]:
     try:
@@ -47,6 +49,7 @@ async def _one_batch(session: aiohttp.ClientSession, ips: list[str]) -> dict[str
             if ip and cc:
                 out[ip] = cc
     return out
+
 
 async def lookup_countries(ips: Iterable[str], *, concurrency: int = 2) -> dict[str, str]:
     ip_list = list(dict.fromkeys(ips))

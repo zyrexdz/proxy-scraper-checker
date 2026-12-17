@@ -52,7 +52,7 @@ def test_simple_progress_line_per_update_when_not_tty(capsys: pytest.CaptureFixt
     assert out.count("\n") >= 5
     assert "  0.0%  0/5" in out
     assert "100.0%  5/5" in out
-    assert "[done] Scraping complete" in out
+    assert "Scraping complete" in out
 
 
 def test_simple_progress_tty_mode_uses_cr(capsys: pytest.CaptureFixture, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -80,7 +80,7 @@ def test_simple_dashboard_basic(capsys: pytest.CaptureFixture) -> None:
     out = capsys.readouterr().err
     assert "working=0" in out
     assert "working=5" in out
-    assert "[done] Validation complete" in out
+    assert "Validation complete" in out
     assert "5 working" in out
 
 
@@ -92,9 +92,10 @@ def test_simple_progress_final_summary_on_stdout(capsys: pytest.CaptureFixture) 
     p.finish("Scraped 1000 proxies from 3 sources")
     captured = capsys.readouterr()
     # Final summary on stdout.
-    assert "Scraped 1000 proxies from 3 sources" in captured.out
-    # Progress / [done] line on stderr.
-    assert "[done] Scraping complete" in captured.err
+    import re
+    plain_out = re.sub(r"\[[0-9;]*m", "", captured.out)
+    assert "Scraped 1000 proxies from 3 sources" in plain_out
+    assert "Scraping complete" in captured.err
 
 
 def test_summary_table_markup_balanced() -> None:

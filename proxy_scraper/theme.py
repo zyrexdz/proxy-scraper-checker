@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from rich.align import Align
-from rich.box import ROUNDED, SIMPLE_HEAD
+from rich.box import ROUNDED
 from rich.console import Group
 from rich.panel import Panel
 from rich.table import Table
@@ -10,73 +9,50 @@ from rich.text import Text
 from . import __version__
 
 GREEN = "#2ee6a6"
-MINT = "#7ff0c6"
 CYAN = "#4cc9f0"
-BLUE = "#6c8cff"
-VIOLET = "#b388ff"
 AMBER = "#ffc857"
 RED = "#ff5c7c"
+VIOLET = "#b388ff"
 MUTED = "grey58"
 DIM = "grey35"
 WHITE = "#eef2f7"
-BORDER = "#2a3340"
+BORDER = "#2a3240"
 
-PALETTE = (GREEN, CYAN, VIOLET, AMBER, BLUE, MINT)
-
-_GLYPHS_UNICODE = {
-    "done": "✔",
-    "active": "◆",
-    "todo": "○",
-    "blocked": "✖",
-    "arrow": "→",
-    "spark": "✦",
-    "bars": "▁▂▃▄▅▆▇█",
-    "rule": "─",
-}
-
-_GLYPHS_ASCII = {
-    "done": "[x]",
-    "active": ">",
-    "todo": "[ ]",
-    "blocked": "[!]",
-    "arrow": "->",
-    "spark": "*",
+_ASCII = {
+    "check": "[x]",
+    "dot": "*",
+    "ptr": ">",
     "bars": ".:-=+*#%",
-    "rule": "-",
 }
 
-def _supports_unicode() -> bool:
+
+def _uni() -> bool:
     import sys
 
     encoding = (getattr(sys.stdout, "encoding", "") or "").lower()
-    if "utf" in encoding:
-        return True
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            "─✦".encode(stream.encoding or "ascii")
-        except (UnicodeEncodeError, AttributeError, TypeError):
-            return False
-    return True
+    return "utf" in encoding
+
 
 def glyphs() -> dict[str, str]:
-    return _GLYPHS_UNICODE if _supports_unicode() else _GLYPHS_ASCII
+    if _uni():
+        return {
+            "check": "✓",
+            "dot": "·",
+            "ptr": ">",
+            "bars": "▁▂▃▄▅▆▇█",
+        }
+    return _ASCII
 
-def bar(pct: float, width: int = 32, *, color: str = GREEN, track: str = DIM) -> Text:
+
+def bar(pct: float, width: int = 32, *, color: str = GREEN) -> Text:
     pct = max(0.0, min(100.0, pct))
     filled = int(round(width * pct / 100))
     text = Text()
-    text.append("█" * filled if _supports_unicode() else "#" * filled, style=f"bold {color}")
-    text.append("░" * (width - filled) if _supports_unicode() else "." * (width - filled), style=track)
-    text.append(f"  {pct:5.1f}%", style=f"bold {WHITE}")
+    text.append("█" * filled, style=color)
+    text.append("░" * (width - filled), style=DIM)
+    text.append(f"  {pct:5.1f}%", style=WHITE)
     return text
 
-def meter(value: int, max_value: int, width: int = 18, *, color: str = CYAN) -> Text:
-    ratio = (value / max_value) if max_value else 0.0
-    filled = int(round(width * min(1.0, ratio)))
-    text = Text()
-    text.append("▇" * filled if _supports_unicode() else "=" * filled, style=f"bold {color}")
-    text.append("▁" * (width - filled) if _supports_unicode() else " " * (width - filled), style=DIM)
-    return text
 
 def sparkline(values: list[float], width: int = 28) -> Text:
     if not values:
@@ -85,82 +61,30 @@ def sparkline(values: list[float], width: int = 28) -> Text:
     low, high = min(window), max(window)
     span = high - low or 1.0
     bars = glyphs()["bars"]
-    chars = []
-    for value in window:
-        index = int((value - low) / span * (len(bars) - 1))
-        chars.append(bars[index])
-    return Text("".join(chars), style=f"bold {CYAN}")
+    chars = [bars[int((value - low) / span * (len(bars) - 1))] for value in window]
+    return Text("".join(chars), style=CYAN)
 
-def badge(label: str, tone: str = "info") -> Text:
-    colors = {"good": GREEN, "warn": AMBER, "bad": RED, "info": CYAN, "muted": MUTED}
-    color = colors.get(tone, CYAN)
-    text = Text()
-    text.append(" ")
-    text.append(label.upper(), style=f"bold {color}")
-    text.append(" ")
-    return text
 
-def rule(title: str = "", *, color: str = BORDER) -> Text:
-    width = 68
-    dash = glyphs()["rule"]
-    text = Text()
-    if title:
-        text.append(f"{dash} ", style=color)
-        text.append(title, style=f"bold {CYAN}")
-        text.append(" ")
-        text.append(dash * max(0, width - len(title) - 4), style=color)
-    else:
-        text.append(dash * width, style=color)
-    return text
-
-def hero_banner(*, sources: int, providers: int) -> Panel:
-    g = glyphs()
+def banner() -> Panel:
     title = Text()
     title.append("ZYRE", style=f"bold {GREEN}")
     title.append("  ", style=MUTED)
-    title.append("PROXY SCRAPER", style=f"bold {WHITE}")
+    title.append("Proxy Scraper & Checker", style=WHITE)
     title.append("  ", style=MUTED)
-    title.append("& CHECKER", style=f"bold {CYAN}")
+    title.append(f"v{__version__}", style=MUTED)
+    return Panel(title, box=ROUNDED, border_style=BORDER, padding=(0, 2))
 
-    tagline = Text()
-    tagline.append(f"{g['spark']} ", style=f"bold {AMBER}")
-    tagline.append(f"{sources} sources", style=f"bold {WHITE}")
-    tagline.append("  from ", style=MUTED)
-    tagline.append(f"{providers} providers", style=f"bold {WHITE}")
-    tagline.append("  across ", style=MUTED)
-    tagline.append("HTTP / SOCKS4 / SOCKS5", style=f"bold {CYAN}")
 
-    meta = Text()
-    meta.append("async I/O", style=MUTED)
-    meta.append("  -  ", style=DIM)
-    meta.append("multi-judge validation", style=MUTED)
-    meta.append("  -  ", style=DIM)
-    meta.append(f"v{__version__}", style=f"bold {VIOLET}")
-
-    body = Group(title, Text(""), tagline, meta)
-    return Panel(
-        Align.left(body),
-        border_style=GREEN,
-        box=ROUNDED,
-        padding=(1, 3),
-    )
-
-def step_header(index: int, total: int, title: str, *, hint: str = "") -> Panel:
-    g = glyphs()
-    head = Text()
-    head.append(f" STEP {index}", style=f"bold {VIOLET}")
-    head.append(f" of {total}", style=MUTED)
-    head.append("  ", style=MUTED)
-    head.append(g["arrow"], style=CYAN)
-    head.append("  ", style=MUTED)
-    head.append(title, style=f"bold {WHITE}")
+def menu_frame(title: str, body, *, hint: str = "") -> Panel:
+    parts = [Text(title, style=f"bold {WHITE}"), Text(""), body]
     if hint:
-        head.append("   ", style=MUTED)
-        head.append(hint, style=f"italic {MUTED}")
-    return Panel(head, border_style=BORDER, box=SIMPLE_HEAD, padding=(0, 2))
+        parts.append(Text(""))
+        parts.append(Text(hint, style=MUTED))
+    return Panel(Group(*parts), box=ROUNDED, border_style=BORDER, padding=(0, 1))
 
-def summary_table(title: str, headers: list[str], rows: list[list[str]]) -> Table:
-    table = Table(
+
+def table(title: str, headers: list[str], rows: list[list[str]]) -> Table:
+    widget = Table(
         box=ROUNDED,
         border_style=BORDER,
         header_style=f"bold {CYAN}",
@@ -169,127 +93,34 @@ def summary_table(title: str, headers: list[str], rows: list[list[str]]) -> Tabl
         expand=False,
         padding=(0, 2),
     )
-    for h in headers:
-        table.add_column(h, style=f"bold {WHITE}")
+    for header in headers:
+        widget.add_column(header, style=WHITE)
     for row in rows:
-        table.add_row(*row)
-    return table
+        widget.add_row(*row)
+    return widget
 
-def provider_table(stats, *, selected: set[str] | None = None) -> Table:
-    table = Table(
-        box=ROUNDED,
-        border_style=BORDER,
-        header_style=f"bold {CYAN}",
-        title=f"[bold {WHITE}]Providers[/]",
-        title_justify="left",
+
+def provider_table(stats, *, selected: set[int] | None = None, cursor: int | None = None) -> Table:
+    widget = Table(
+        box=None,
+        show_header=True,
+        show_edge=False,
+        pad_edge=False,
+        expand=True,
         padding=(0, 1),
     )
-    table.add_column("#", justify="right", style=f"bold {MUTED}", width=3)
-    table.add_column("", width=2)
-    table.add_column("Provider", style=f"bold {WHITE}")
-    table.add_column("Sources", justify="right", style=CYAN)
-    table.add_column("Protocols", style=MUTED)
-    table.add_column("Est. proxies", justify="right", style=AMBER)
+    widget.add_column("", width=1, no_wrap=True)
+    widget.add_column("", width=1, no_wrap=True)
+    widget.add_column("Provider", no_wrap=True)
+    widget.add_column("Src", justify="right", style=CYAN)
+    widget.add_column("Protocols", style=MUTED)
+    widget.add_column("Last known", justify="right", style=AMBER)
 
-    for index, stat in enumerate(stats, 1):
-        chosen = selected is None or stat.name.lower() in selected
-        mark = badge("on", "good") if chosen and selected is not None else Text("")
-        if selected is None:
-            mark = Text("")
+    for index, stat in enumerate(stats):
+        active = cursor is not None and index == cursor
+        pointer = Text(">" if active else " ", style=GREEN if active else MUTED)
+        mark = Text("x" if index in (selected or set()) else " ", style=GREEN)
+        name = Text(stat.name, style=f"bold {GREEN}" if active else WHITE)
         est = f"{stat.estimated:,}" if stat.estimated_known else "-"
-        table.add_row(
-            str(index),
-            mark,
-            stat.name,
-            str(len(stat.sources)),
-            " ".join(stat.protocols),
-            est,
-        )
-    return table
-
-def provider_bars(stats, *, top: int = 12, selected: set[str] | None = None) -> Group:
-    subset = [s for s in stats if selected is None or s.name.lower() in selected][:top]
-    if not subset:
-        return Group(Text("  no providers selected", style=MUTED))
-    max_est = max((s.estimated for s in subset), default=1) or 1
-    lines: list[Text] = []
-    for stat in subset:
-        line = Text()
-        line.append(f"  {stat.name:<16}", style=f"bold {WHITE}")
-        line.append_text(meter(stat.estimated, max_est, width=20, color=GREEN))
-        line.append(f"  {stat.estimated:>9,}" if stat.estimated_known else "          -", style=AMBER)
-        line.append(f"  {len(stat.sources)} src", style=MUTED)
-        lines.append(line)
-    return Group(*lines)
-
-def theme_title(label: str) -> Text:
-    g = glyphs()
-    text = Text()
-    text.append(f"{g['spark']} ", style=f"bold {AMBER}")
-    text.append(label, style=f"bold {WHITE}")
-    return text
-
-def animate_preview(
-    console,
-    stats,
-    selected: set[str] | None,
-    *,
-    duration: float = 0.9,
-    steps: int = 14,
-) -> Panel:
-    import time
-
-    chosen = [s for s in stats if selected is None or s.name.lower() in selected]
-    total_est = sum(s.estimated for s in chosen)
-    total_sources = sum(len(s.sources) for s in chosen)
-    known = any(s.estimated_known for s in chosen)
-    headline = (
-        f"~{total_est:,} proxies expected from {total_sources} sources"
-        if known
-        else f"{total_sources} sources selected - no cached count yet"
-    )
-    body = Group(
-        theme_title("Selection preview"),
-        provider_bars(stats, top=10, selected=selected),
-        Text(""),
-        Text(headline, style=f"bold {AMBER}" if known else MUTED),
-    )
-    panel = Panel(
-        body,
-        border_style=CYAN,
-        box=ROUNDED,
-        padding=(0, 1),
-        title=f"[bold {CYAN}]Providers[/]",
-    )
-    if console.is_terminal and console.file.isatty():
-        from rich.live import Live
-
-        shown = 0
-        with Live(panel, console=console, refresh_per_second=20, transient=True) as live:
-            for frame in range(steps):
-                fraction = (frame + 1) / steps
-                shown = int(total_est * fraction)
-                current = Group(
-                    theme_title("Selection preview"),
-                    provider_bars(stats, top=10, selected=selected),
-                    Text(""),
-                    Text(
-                        f"~{shown:,} " if known else "",
-                        style=f"bold {GREEN}",
-                    )
-                    + Text("proxies expected", style=MUTED),
-                    bar(fraction * 100, width=34, color=CYAN),
-                )
-                live.update(
-                    Panel(
-                        current,
-                        border_style=CYAN,
-                        box=ROUNDED,
-                        padding=(0, 1),
-                        title=f"[bold {CYAN}]Providers[/]",
-                    )
-                )
-                time.sleep(duration / steps)
-    console.print(panel)
-    return panel
-
+        widget.add_row(pointer, mark, name, str(len(stat.sources)), " ".join(stat.protocols), est)
+    return widget

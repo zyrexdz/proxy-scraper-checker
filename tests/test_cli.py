@@ -121,7 +121,6 @@ def test_main_no_args_does_not_crash_attrerror(capsys: pytest.CaptureFixture) ->
     for required in (
         "no_color",
         "non_interactive",
-        "extra_sources",
         "enrich",
         "protocol",
         "preset",

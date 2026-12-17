@@ -32,6 +32,7 @@ _PROXY_REVEALING_HEADERS = (
     "x-bluecoat-via",
 )
 
+
 class Anonymity(str, Enum):
     UNKNOWN = "unknown"
     TRANSPARENT = "transparent"
@@ -47,7 +48,9 @@ class Anonymity(str, Enum):
             Anonymity.ELITE: 3,
         }[self]
 
+
 _own_ip_cache: str | None = None
+
 
 async def _direct_own_ip() -> str:
     global _own_ip_cache
@@ -64,6 +67,7 @@ async def _direct_own_ip() -> str:
     except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
         pass
     return ""
+
 
 async def _headers_via_proxy(proxy: Proxy, protocol: Protocol) -> dict[str, str] | None:
     request_kwargs: dict = {}
@@ -93,6 +97,7 @@ async def _headers_via_proxy(proxy: Proxy, protocol: Protocol) -> dict[str, str]
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
             continue
     return None
+
 
 async def classify_anonymity(proxy: Proxy, protocol: Protocol) -> Anonymity:
     headers = await _headers_via_proxy(proxy, protocol)

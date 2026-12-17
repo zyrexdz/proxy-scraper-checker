@@ -27,12 +27,12 @@ from .protocols import Protocol
 def _default_dir(out_dir: Path | None) -> Path:
     return Path(out_dir) if out_dir is not None else Path(".")
 
+
 def _today_name(stem: str, ext: str, out_dir: Path | None) -> Path:
     return _default_dir(out_dir) / f"{stem}_{date.today().isoformat()}.{ext}"
 
-def write_txt(
-    results: Iterable[CheckResult], out_dir: Path | None = None
-) -> list[Path]:
+
+def write_txt(results: Iterable[CheckResult], out_dir: Path | None = None) -> list[Path]:
     """Write one file per protocol: ``working_<proto>_<date>.txt``."""
     bucket: dict[Protocol, list[str]] = {}
     for r in results:
@@ -50,9 +50,8 @@ def write_txt(
         out.append(path)
     return out
 
-def write_txt_url(
-    results: Iterable[CheckResult], out_dir: Path | None = None
-) -> list[Path]:
+
+def write_txt_url(results: Iterable[CheckResult], out_dir: Path | None = None) -> list[Path]:
     """Write one file per protocol: ``working_<proto>_url_<date>.txt``.
 
     Format: ``socks5://user:pass@1.2.3.4:1080`` per line.
@@ -73,9 +72,8 @@ def write_txt_url(
         out.append(path)
     return out
 
-def write_json(
-    results: Iterable[CheckResult], out_dir: Path | None = None
-) -> list[Path]:
+
+def write_json(results: Iterable[CheckResult], out_dir: Path | None = None) -> list[Path]:
     """Write a single JSON file with full metadata per proxy."""
     data = [r.to_dict() for r in results if r.ok]
     if not data:
@@ -88,9 +86,8 @@ def write_json(
     )
     return [path]
 
-def write_csv(
-    results: Iterable[CheckResult], out_dir: Path | None = None
-) -> list[Path]:
+
+def write_csv(results: Iterable[CheckResult], out_dir: Path | None = None) -> list[Path]:
     """Write a single CSV file with header row."""
     rows = [r.to_dict() for r in results if r.ok]
     if not rows:
@@ -106,9 +103,8 @@ def write_csv(
             writer.writerow(row)
     return [path]
 
-def write_combined(
-    results: Iterable[CheckResult], out_dir: Path | None = None
-) -> list[Path]:
+
+def write_combined(results: Iterable[CheckResult], out_dir: Path | None = None) -> list[Path]:
     """Write a single TXT file with every working proxy, all protocols mixed."""
     lines = sorted({_addr_line(r.proxy) for r in results if r.ok})
     if not lines:
@@ -118,10 +114,12 @@ def write_combined(
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return [path]
 
+
 def _addr_line(p: Proxy) -> str:
     if p.has_auth:
         return f"{p.user}:{p.passwd}@{p.ip}:{p.port}"
     return f"{p.ip}:{p.port}"
+
 
 # Format registry — used by the CLI to map user-friendly names to writers.
 WRITERS = {
@@ -131,6 +129,7 @@ WRITERS = {
     "csv": write_csv,
     "combined": write_combined,
 }
+
 
 def write_all(
     results: Iterable[CheckResult], *, formats: list[str], out_dir: Path | None = None

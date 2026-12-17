@@ -30,15 +30,18 @@ _POSIX_KEY_MAP = {
     "C": RIGHT,
 }
 
+
 def _termios():
     import importlib
 
     return importlib.import_module("termios")
 
+
 def _tty():
     import importlib
 
     return importlib.import_module("tty")
+
 
 class KeyReader:
     def __init__(self) -> None:

@@ -3,6 +3,28 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.2.0] - Unreleased
+
+### Changed
+- **Simpler menu.** The wizard is now one arrow-key menu:
+  Scrape + validate / Scrape only / Validate a file / Providers / Settings /
+  Quit. Providers and Settings open their own screens and come back.
+  Providers is optional and off by default (all providers) until chosen.
+- **Plain chrome.** The heavy hero banner, step headers, decorative dots and
+  taglines are gone. A plain title bar, one-line settings summary, and
+  simple tables remain.
+
+### Removed
+- `setup.bat`, `setup.sh` (replaced by `start.bat`, `start.sh`)
+- `scripts/make_preview.py` and `preview.gif`
+- dead helpers: `sources_by_protocol`, `all_targets`, `parse_file`,
+  `count_preview`, `--extra-sources` (was always empty), `ProgressCallback`
+- the unused `include_extra` parameter across the scrape pipeline
+
+### Fixed
+- Config parser no longer stores a `None` table name (pyright error).
+- Tests updated for the new menu flow.
+
 ## [3.1.1] - Unreleased
 
 ### Added

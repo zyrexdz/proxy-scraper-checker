@@ -56,6 +56,7 @@ class Protocol(str, Enum):
             return cls.SOCKS5
         raise ValueError(f"unknown proxy protocol: {raw!r}")
 
+
 ALL_PROTOCOLS: Final[tuple[Protocol, ...]] = (
     Protocol.HTTP,
     Protocol.SOCKS4,
