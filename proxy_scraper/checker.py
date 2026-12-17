@@ -6,7 +6,7 @@ import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from ipaddress import ip_address
-from typing import Callable
+from typing import Callable, TypeVar
 
 import aiohttp
 from aiohttp_socks import ProxyConnector
@@ -31,6 +31,7 @@ SAMPLES_PER_CHECK: int = 2
 LATENCY_VARIANCE_MULTIPLIER: float = 2.5
 LATENCY_VARIANCE_FLOOR_MS: float = 150.0
 INF = float("inf")
+T = TypeVar("T")
 
 
 @dataclass
@@ -174,6 +175,7 @@ async def _run_pool(
     *,
     concurrency: int,
     progress_cb: Callable[[int, int], None] | None = None,
+    on_result: Callable[[T], None] | None = None,
 ) -> list:
     if not items:
         return []
@@ -197,6 +199,8 @@ async def _run_pool(
             async with lock:
                 results.append(result)
                 completed += 1
+                if on_result is not None:
+                    on_result(result)
                 if progress_cb is not None:
                     progress_cb(completed, total)
             queue.task_done()
@@ -258,6 +262,7 @@ async def check_all(
     timeout: float = 8.0,
     retries: int = 2,
     progress_cb: Callable[[int, int], None] | None = None,
+    on_result: Callable[[CheckResult], None] | None = None,
 ) -> list[CheckResult]:
     work: list[tuple[Proxy, Protocol]] = []
     for proto, items in proxies.items():
@@ -276,7 +281,9 @@ async def check_all(
             judge_offset=index,
         )
 
-    return await _run_pool(work, handler, concurrency=concurrency, progress_cb=progress_cb)
+    return await _run_pool(
+        work, handler, concurrency=concurrency, progress_cb=progress_cb, on_result=on_result
+    )
 
 
 async def enrich_results(

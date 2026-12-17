@@ -1,35 +1,29 @@
-# Byte-compiled / optimized
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 
-# Distribution / packaging
 build/
 dist/
 *.egg-info/
 *.egg
 .eggs/
 
-# Virtual environments
 .venv/
 venv/
 env/
 ENV/
 
-# IDE
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
 
-# OS
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# Test / coverage
 .pytest_cache/
 .coverage
 .coverage.*
@@ -40,23 +34,17 @@ htmlcov/
 coverage.xml
 *.cover
 
-# Logs
 *.log
 
-# Output files (working proxies)
+output/
 working_*.txt
 working_*.json
 working_*.csv
-working_*.sqlite
-working_*.sqlite3
-working_*.db
 raw_*.txt
 raw_*.json
 raw_*.csv
 
-# Runtime state
 sources_health.json
 config.toml
 
-# Downloaded archives (untrusted)
 extracted/

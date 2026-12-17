@@ -3,7 +3,22 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [3.2.0] - Unreleased
+## [3.3.0] - 2026-12-18
+
+### Added
+- **Live output folder.** Each run creates its own folder under `output/`
+  (`output/run_<date_time>/`). Every working proxy is appended to
+  `results.jsonl` and `working_<proto>.txt` and flushed the moment it is
+  found, so a crash or Ctrl-C mid-run still leaves everything found so far.
+  The final files in the chosen formats are written into the same folder.
+- `RawWriter` does the same for scrape-only mode (`raw_<proto>.txt`).
+
+### Changed
+- Default output directory is now `output/` instead of the current folder.
+- README rewritten with badges, a features list, live-output docs and the
+  current CLI.
+
+## [3.2.0] - 2026-12-17
 
 ### Changed
 - **Simpler menu.** The wizard is now one arrow-key menu:

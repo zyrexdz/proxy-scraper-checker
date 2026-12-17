@@ -20,7 +20,7 @@ from proxy_scraper.protocols import Protocol
 @pytest.fixture
 def fake_judge(monkeypatch: pytest.MonkeyPatch):
     """Replace _sample_judge with a controllable stub."""
-    state = {"values": {}}  # addr -> list of latency_ms (or inf for fail)
+    state: dict[str, dict] = {"values": {}}  # addr -> list of latency_ms (or inf for fail)
 
     async def stub(proxy: Proxy, protocol: Protocol, judge_url: str, *, timeout: float, **kwargs) -> float:
         key = f"{proxy.ip}:{proxy.port}"

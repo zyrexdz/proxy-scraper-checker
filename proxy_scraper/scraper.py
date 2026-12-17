@@ -78,6 +78,7 @@ async def scrape(
     timeout: float = 15.0,
     health: SourceHealthBook | None = None,
     progress_cb: Callable[[int, int, int], None] | None = None,
+    on_source: Callable[[Source, set[Proxy]], None] | None = None,
 ) -> dict[Protocol, set[Proxy]]:
     sources = tuple(sources)
     if not sources:
@@ -99,6 +100,8 @@ async def scrape(
                 proxies = await _fetch_one(session, src, timeout=timeout, health=health)
             async with lock:
                 completed += 1
+                if on_source is not None and proxies:
+                    on_source(src, proxies)
                 if progress_cb is not None:
                     found = sum(len(v) for v in out.values()) + len(proxies)
                     progress_cb(completed, total, found)

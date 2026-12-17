@@ -142,7 +142,7 @@ class CheckerConfig:
 @dataclass
 class OutputConfig:
     formats: list[str] = field(default_factory=lambda: ["txt"])
-    out_dir: str = "."
+    out_dir: str = "output"
     combined: bool = False
 
 

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zyre-proxy-scraper"
-version = "3.2.0"
-description = "Async scraper and checker for free HTTP, SOCKS4, and SOCKS5 proxies. 250+ live sources, multi-judge validation, anonymity + geo tagging, JSON/CSV/TXT export."
+version = "3.3.0"
+description = "Scrape and check free HTTP, SOCKS4 and SOCKS5 proxies from 115 sources. Live saving, provider picker, anonymity + country tagging."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.9"
@@ -42,12 +42,6 @@ dev = [
     "pytest-cov>=4.1",
     "mypy>=1.7",
     "ruff>=0.1",
-]
-geo = [
-    "maxminddb>=2.0",
-]
-all = [
-    "zyre-proxy-scraper[dev,geo]",
 ]
 
 [project.scripts]

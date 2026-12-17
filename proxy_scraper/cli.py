@@ -30,6 +30,7 @@ from .providers import (
     select_sources,
     unknown_providers,
 )
+from .run_writer import LiveWriter, RawWriter
 from .scraper import scrape
 from .sources import SourceHealthBook
 from .theme import CYAN, GREEN, MUTED, RED
@@ -176,6 +177,7 @@ async def _do_scrape(
     *,
     reset_health: bool = False,
     providers: list[str] | None = None,
+    on_source=None,
 ) -> dict[Protocol, set[Proxy]]:
     sources = select_sources(protocols, selected=providers)
     by_proto: dict[Protocol, list] = {p: [] for p in protocols}
@@ -200,6 +202,7 @@ async def _do_scrape(
         timeout=config.scraper.timeout,
         health=health,
         progress_cb=on_progress,
+        on_source=on_source,
     )
     health.save()
 
@@ -220,6 +223,7 @@ async def _do_check(
     preset_args: dict,
     *,
     show_dashboard: bool = True,
+    on_result=None,
 ) -> list[CheckResult]:
     timeout = preset_args["timeout"]
     max_latency_ms = preset_args["max_latency_ms"]
@@ -257,6 +261,7 @@ async def _do_check(
             timeout=timeout,
             retries=retries,
             progress_cb=_on_update,
+            on_result=on_result,
         )
         return _ok_within_latency(headless_results, max_latency_ms)
 
@@ -287,6 +292,7 @@ async def _do_check(
                 timeout=timeout,
                 retries=retries,
                 progress_cb=on_update,
+                on_result=on_result,
             )
             tui_results = _ok_within_latency(out, max_latency_ms)
             runner.dashboard.update(
@@ -315,6 +321,7 @@ async def _do_check(
             timeout=timeout,
             retries=retries,
             progress_cb=None,
+            on_result=on_result,
         )
         results = out
         return out
@@ -378,21 +385,24 @@ async def cmd_scrape(args: argparse.Namespace) -> int:
     cfg = Config.load(args.config)
     protocols = _select_protocols(args)
     providers = _providers_from(args, cfg)
-    out = await _do_scrape(
-        protocols,
-        cfg,
-        reset_health=getattr(args, "reset_health", False),
-        providers=providers,
-    )
+    formats, out_dir = _output_settings(args, cfg)
+    with RawWriter(out_dir) as raw:
+        console.print(f"  live output: {raw.dir}")
+        out = await _do_scrape(
+            protocols,
+            cfg,
+            reset_health=getattr(args, "reset_health", False),
+            providers=providers,
+            on_source=raw.add,
+        )
     total = sum(len(v) for v in out.values())
     if total == 0:
         console.print("[red]Nothing was scraped, stopping.[/red]")
         return 1
-    formats, out_dir = _output_settings(args, cfg)
     written = write_all(
         (CheckResult(proxy=p, protocol=proto, ok=True) for proto, items in out.items() for p in items),
         formats=formats,
-        out_dir=out_dir,
+        out_dir=raw.dir,
     )
     console.print()
     if written:
@@ -412,15 +422,19 @@ async def cmd_check(args: argparse.Namespace) -> int:
     if not scraped:
         return 1
 
-    results = await _do_check(scraped, preset, show_dashboard=not args.non_interactive)
-    results = await _maybe_enrich(results, cfg, args)
-
-    filter_targets = _filter_settings(args, cfg)
-    if filter_targets is not None:
-        results = await _apply_target_filter(results, filter_targets, timeout=cfg.filter.timeout)
-
     formats, out_dir = _output_settings(args, cfg)
-    written = write_all(results, formats=formats, out_dir=out_dir)
+    with LiveWriter(out_dir, formats) as writer:
+        console.print(f"  live output: {writer.dir}")
+        results = await _do_check(
+            scraped, preset, show_dashboard=not args.non_interactive, on_result=writer.add
+        )
+        results = await _maybe_enrich(results, cfg, args)
+
+        filter_targets = _filter_settings(args, cfg)
+        if filter_targets is not None:
+            results = await _apply_target_filter(results, filter_targets, timeout=cfg.filter.timeout)
+
+        written = write_all(results, formats=formats, out_dir=writer.dir)
     _print_summary(results, written)
     return 0
 
@@ -451,15 +465,19 @@ async def cmd_run(args: argparse.Namespace) -> int:
     console.print(scrape_summary)
     console.print()
 
-    results = await _do_check(scraped, preset, show_dashboard=not args.non_interactive)
-    results = await _maybe_enrich(results, cfg, args)
-
-    filter_targets = _filter_settings(args, cfg)
-    if filter_targets is not None:
-        results = await _apply_target_filter(results, filter_targets, timeout=cfg.filter.timeout)
-
     formats, out_dir = _output_settings(args, cfg)
-    written = write_all(results, formats=formats, out_dir=out_dir)
+    with LiveWriter(out_dir, formats) as writer:
+        console.print(f"  live output: {writer.dir}")
+        results = await _do_check(
+            scraped, preset, show_dashboard=not args.non_interactive, on_result=writer.add
+        )
+        results = await _maybe_enrich(results, cfg, args)
+
+        filter_targets = _filter_settings(args, cfg)
+        if filter_targets is not None:
+            results = await _apply_target_filter(results, filter_targets, timeout=cfg.filter.timeout)
+
+        written = write_all(results, formats=formats, out_dir=writer.dir)
     _print_summary(results, written)
     return 0
 

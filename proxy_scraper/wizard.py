@@ -229,7 +229,11 @@ def _pick_filter(console: Console, state: _State) -> None:
         menu.Choice("Pick sites", detail="choose from the list"),
     ]
     index = menu.choose(
-        console, "Filter out proxies blocked on big sites?", choices, fallback_prompt="filter", fallback_default="1"
+        console,
+        "Filter out proxies blocked on big sites?",
+        choices,
+        fallback_prompt="filter",
+        fallback_default="1",
     )
     if index is None:
         return
