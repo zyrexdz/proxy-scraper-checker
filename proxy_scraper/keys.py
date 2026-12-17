@@ -43,6 +43,12 @@ def _tty():
     return importlib.import_module("tty")
 
 
+def _msvcrt():
+    import importlib
+
+    return importlib.import_module("msvcrt")
+
+
 class KeyReader:
     def __init__(self) -> None:
         self._fd: int = -1
@@ -65,9 +71,7 @@ class KeyReader:
     def __enter__(self) -> KeyReader:
         if self._interactive:
             if self._is_windows:
-                import msvcrt
-
-                self._msvcrt = msvcrt
+                self._msvcrt = _msvcrt()
             else:
                 self._fd = sys.stdin.fileno()
                 self._old = _termios().tcgetattr(self._fd)
