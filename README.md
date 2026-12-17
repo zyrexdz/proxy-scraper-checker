@@ -44,6 +44,9 @@ pip install -r requirements.txt
 python main.py
 ```
 
+Next time just double-click `start.bat` - it activates the venv, installs
+anything missing and launches the wizard.
+
 Or download the pre-built `ZyreProxyScraper.exe` from
 [Releases](https://github.com/zyrexdz/proxy-scraper-checker/releases) — no
 Python needed.
@@ -99,9 +102,9 @@ Target filter      Drop proxies banned on Cloudflare, Discord, etc.
 Enrich             Tag anonymity + country (optional, slower)
 ```
 
-Answer each one (or just press Enter for the default), then say `y` to run.
-Picking only some providers shows an animated count of how many proxies
-you can expect from that selection.
+Use the arrow keys to move, space to toggle, `a` for all/none and Enter to
+confirm; the provider step is a live table with checkmarks and a running
+count of selected sources and estimated proxies.
 
 ### Common commands
 

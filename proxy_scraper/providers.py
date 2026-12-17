@@ -28,7 +28,6 @@ _PROVIDER_ALIASES = {
     "fineproxy.org": "fineproxy",
 }
 
-
 def provider_of(source: Source) -> str:
     host = urlparse(source.url).hostname or ""
     host = host.removeprefix("www.")
@@ -44,7 +43,6 @@ def provider_of(source: Source) -> str:
         return _PROVIDER_ALIASES.get(owner.lower(), owner.lower())
     return _PROVIDER_ALIASES.get(host.lower(), host.lower()) or "unknown"
 
-
 @dataclass(frozen=True)
 class Provider:
     name: str
@@ -54,7 +52,6 @@ class Provider:
     def source_count(self) -> int:
         return len(self.sources)
 
-
 @dataclass(frozen=True)
 class ProviderStat:
     name: str
@@ -63,22 +60,18 @@ class ProviderStat:
     estimated: int
     estimated_known: bool
 
-
 def providers() -> dict[str, Provider]:
     buckets: dict[str, list[Source]] = {}
     for source in ALL_SOURCES:
         buckets.setdefault(provider_of(source), []).append(source)
     return {name: Provider(name=name, sources=tuple(srcs)) for name, srcs in buckets.items()}
 
-
 def provider_names() -> list[str]:
     return sorted(providers())
-
 
 def _protocol_order(protocols: list) -> tuple[str, ...]:
     order = {"http": 0, "socks4": 1, "socks5": 2}
     return tuple(sorted(set(protocols), key=lambda p: order.get(p, 9)))
-
 
 def provider_stats(
     health: SourceHealthBook | None = None,
@@ -116,7 +109,6 @@ def provider_stats(
     stats.sort(key=lambda item: (-item.estimated, item.name))
     return stats
 
-
 def select_sources(
     protocols: list,
     *,
@@ -129,7 +121,6 @@ def select_sources(
         return pool
     wanted = {name.lower() for name in selected}
     return tuple(s for s in pool if provider_of(s).lower() in wanted)
-
 
 def expand_provider_patterns(patterns: list[str] | None) -> list[str] | None:
     if patterns is None:
@@ -147,13 +138,11 @@ def expand_provider_patterns(patterns: list[str] | None) -> list[str] | None:
             deduped.append(name)
     return deduped
 
-
 def unknown_providers(names: list[str] | None) -> list[str]:
     if names is None:
         return []
     known = {name.lower() for name in provider_names()}
     return [name for name in names if name.lower() not in known]
-
 
 def parse_provider_list(raw: str | None) -> list[str] | None:
     if not raw:

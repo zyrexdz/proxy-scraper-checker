@@ -38,7 +38,6 @@ _KV_RE = re.compile(r"^\s*([A-Za-z_][\w.-]*)\s*=\s*(.+?)\s*$")
 _TABLE_RE = re.compile(r"^\s*\[([A-Za-z_][\w.-]*)\]\s*$")
 _LIST_RE = re.compile(r"^\s*\[(.+)\]\s*$")
 
-
 def _parse_value(raw: str) -> Any:
     raw = raw.strip()
     if raw.startswith('"') and raw.endswith('"'):
@@ -60,7 +59,6 @@ def _parse_value(raw: str) -> Any:
     except ValueError:
         pass
     return raw  # leave as string
-
 
 def _parse_toml_minimal(text: str) -> dict[str, Any]:
     """Parse a tiny subset of TOML: tables, scalar values, list literals.
@@ -91,7 +89,6 @@ def _parse_toml_minimal(text: str) -> dict[str, Any]:
                 table[key] = _parse_value(raw)
     return root
 
-
 def _split_top_level(text: str, sep: str) -> list[str]:
     """Split on ``sep`` while respecting bracket nesting and quoting."""
     parts: list[str] = []
@@ -121,12 +118,10 @@ def _split_top_level(text: str, sep: str) -> list[str]:
         parts.append("".join(buf))
     return parts
 
-
 @dataclass
 class ScraperConfig:
     timeout: float = 15.0
     concurrency: int = 150
-
 
 @dataclass
 class CheckerConfig:
@@ -136,13 +131,11 @@ class CheckerConfig:
     max_latency_ms: float = 5000.0
     two_sample: bool = True
 
-
 @dataclass
 class OutputConfig:
     formats: list[str] = field(default_factory=lambda: ["txt"])
     out_dir: str = "."
     combined: bool = False
-
 
 @dataclass
 class FilterConfig:
@@ -150,17 +143,14 @@ class FilterConfig:
     targets: list[str] = field(default_factory=list)
     timeout: float = 8.0
 
-
 @dataclass
 class EnrichmentConfig:
     anonymity: bool = False
     geo: bool = False
 
-
 @dataclass
 class SourcesConfig:
     providers: list[str] = field(default_factory=list)
-
 
 @dataclass
 class Config:

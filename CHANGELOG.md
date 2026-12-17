@@ -3,6 +3,33 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.1.1] - Unreleased
+
+### Added
+- **TCP prefilter before the real check.** Every scraped candidate is first
+  probed for a live TCP port (1,500 concurrent, 0.7s timeout). On a typical
+  330k scrape that removes ~92% of dead entries in a few seconds, so the real
+  two-sample validation only runs on reachable candidates.
+- **Arrow-key menus** for the whole wizard: move with up/down, toggle with
+  space, `a` selects all/none, enter confirms. The provider picker is a live
+  table with checkmarks, per-provider bars and a running estimate of sources
+  and proxies for the current selection.
+- `start.bat` / `start.sh` quick launchers (install deps if missing, then run).
+- Judges return an IP is validated (bad/HTML bodies are rejected).
+- Variance filter has an absolute floor (150 ms) so a fast proxy with a 2.4x
+  timing ratio is not thrown away for a 20 ms difference.
+
+### Fixed
+- Asyncio `ConnectionResetError` tracebacks on Windows are suppressed.
+- The live dashboard no longer disappears after the wizard (it was being
+  switched off by the wizard namespace).
+- After the wizard the preset timeout/retries actually reach the checker.
+- Judge rotation now works per proxy; a proxy that fails one judge retries the
+  next judge before being rejected.
+
+### Removed
+- REVIEW.md scratch file, section divider comment banners.
+
 ## [3.1.0] - Unreleased
 
 ### Added

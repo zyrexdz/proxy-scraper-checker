@@ -38,8 +38,6 @@ class Source:
         """Stable identifier — same URL+method+headers share a health record."""
         return f"{self.method}:{self.url}"
 
-
-# ---------------------------------------------------------------------------
 # Source catalog.
 #
 # Sources are organized by protocol bucket. Each list intentionally overlaps
@@ -48,7 +46,6 @@ class Source:
 # Adding a source? Use ``Source(url, Protocol.X)``. For sources that emit a
 # pre-formatted ``protocolipport`` string (e.g. the new Proxyscrape v4 API),
 # the parser handles them automatically.
-# ---------------------------------------------------------------------------
 
 _HTTP_SOURCES: Final[tuple[Source, ...]] = (
     # ----- API endpoints -----
@@ -214,17 +211,14 @@ _HTTP_SOURCES: Final[tuple[Source, ...]] = (
 # tailored to each site. Left here as a hook for v3.1.
 _EXTRA_SOURCES: Final[tuple[Source, ...]] = ()
 
-
 # All sources combined (extra ones are opt-in).
 ALL_SOURCES: Final[tuple[Source, ...]] = _HTTP_SOURCES + _EXTRA_SOURCES
-
 
 def sources_for(protocols: Iterable[Protocol], *, include_extra: bool = False) -> tuple[Source, ...]:
     """Return the subset of sources that match any of the given protocols."""
     wanted = set(protocols)
     pool = ALL_SOURCES if include_extra else _HTTP_SOURCES
     return tuple(s for s in pool if s.protocol in wanted)
-
 
 def sources_by_protocol(
     protocols: Iterable[Protocol], *, include_extra: bool = False
@@ -234,11 +228,7 @@ def sources_by_protocol(
         bucket[src.protocol].append(src)
     return bucket
 
-
-# ---------------------------------------------------------------------------
 # Source health tracking.
-# ---------------------------------------------------------------------------
-
 
 @dataclass
 class SourceHealth:
@@ -285,7 +275,6 @@ class SourceHealth:
     @classmethod
     def from_dict(cls, data: dict) -> SourceHealth:
         return cls(**data)
-
 
 class SourceHealthBook:
     """Persistent ledger of per-source health.

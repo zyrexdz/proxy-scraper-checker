@@ -45,7 +45,6 @@ _GLYPHS_ASCII = {
     "rule": "-",
 }
 
-
 def _supports_unicode() -> bool:
     import sys
 
@@ -59,10 +58,8 @@ def _supports_unicode() -> bool:
             return False
     return True
 
-
 def glyphs() -> dict[str, str]:
     return _GLYPHS_UNICODE if _supports_unicode() else _GLYPHS_ASCII
-
 
 def bar(pct: float, width: int = 32, *, color: str = GREEN, track: str = DIM) -> Text:
     pct = max(0.0, min(100.0, pct))
@@ -73,7 +70,6 @@ def bar(pct: float, width: int = 32, *, color: str = GREEN, track: str = DIM) ->
     text.append(f"  {pct:5.1f}%", style=f"bold {WHITE}")
     return text
 
-
 def meter(value: int, max_value: int, width: int = 18, *, color: str = CYAN) -> Text:
     ratio = (value / max_value) if max_value else 0.0
     filled = int(round(width * min(1.0, ratio)))
@@ -81,7 +77,6 @@ def meter(value: int, max_value: int, width: int = 18, *, color: str = CYAN) -> 
     text.append("▇" * filled if _supports_unicode() else "=" * filled, style=f"bold {color}")
     text.append("▁" * (width - filled) if _supports_unicode() else " " * (width - filled), style=DIM)
     return text
-
 
 def sparkline(values: list[float], width: int = 28) -> Text:
     if not values:
@@ -96,7 +91,6 @@ def sparkline(values: list[float], width: int = 28) -> Text:
         chars.append(bars[index])
     return Text("".join(chars), style=f"bold {CYAN}")
 
-
 def badge(label: str, tone: str = "info") -> Text:
     colors = {"good": GREEN, "warn": AMBER, "bad": RED, "info": CYAN, "muted": MUTED}
     color = colors.get(tone, CYAN)
@@ -105,7 +99,6 @@ def badge(label: str, tone: str = "info") -> Text:
     text.append(label.upper(), style=f"bold {color}")
     text.append(" ")
     return text
-
 
 def rule(title: str = "", *, color: str = BORDER) -> Text:
     width = 68
@@ -119,7 +112,6 @@ def rule(title: str = "", *, color: str = BORDER) -> Text:
     else:
         text.append(dash * width, style=color)
     return text
-
 
 def hero_banner(*, sources: int, providers: int) -> Panel:
     g = glyphs()
@@ -153,7 +145,6 @@ def hero_banner(*, sources: int, providers: int) -> Panel:
         padding=(1, 3),
     )
 
-
 def step_header(index: int, total: int, title: str, *, hint: str = "") -> Panel:
     g = glyphs()
     head = Text()
@@ -167,7 +158,6 @@ def step_header(index: int, total: int, title: str, *, hint: str = "") -> Panel:
         head.append("   ", style=MUTED)
         head.append(hint, style=f"italic {MUTED}")
     return Panel(head, border_style=BORDER, box=SIMPLE_HEAD, padding=(0, 2))
-
 
 def summary_table(title: str, headers: list[str], rows: list[list[str]]) -> Table:
     table = Table(
@@ -184,7 +174,6 @@ def summary_table(title: str, headers: list[str], rows: list[list[str]]) -> Tabl
     for row in rows:
         table.add_row(*row)
     return table
-
 
 def provider_table(stats, *, selected: set[str] | None = None) -> Table:
     table = Table(
@@ -218,7 +207,6 @@ def provider_table(stats, *, selected: set[str] | None = None) -> Table:
         )
     return table
 
-
 def provider_bars(stats, *, top: int = 12, selected: set[str] | None = None) -> Group:
     subset = [s for s in stats if selected is None or s.name.lower() in selected][:top]
     if not subset:
@@ -234,14 +222,12 @@ def provider_bars(stats, *, top: int = 12, selected: set[str] | None = None) -> 
         lines.append(line)
     return Group(*lines)
 
-
 def theme_title(label: str) -> Text:
     g = glyphs()
     text = Text()
     text.append(f"{g['spark']} ", style=f"bold {AMBER}")
     text.append(label, style=f"bold {WHITE}")
     return text
-
 
 def animate_preview(
     console,
@@ -306,5 +292,4 @@ def animate_preview(
                 time.sleep(duration / steps)
     console.print(panel)
     return panel
-
 

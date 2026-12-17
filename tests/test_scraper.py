@@ -102,3 +102,29 @@ async def test_check_all_progress_callback(fake_judge) -> None:
     )
     assert progress  # was called at least once
     assert progress[-1][0] == progress[-1][1] == 2  # final = (2, 2)
+
+
+async def test_check_all_keeps_fast_proxy_with_big_ratio(monkeypatch) -> None:
+    """A 34ms vs 14ms pair is a 2.4x ratio but only 20ms apart; keep it."""
+
+    async def stub(proxy, protocol, judge_url, *, timeout, **kwargs):
+        return 34.0 if not getattr(stub, "seen", False) else 14.0
+
+    monkeypatch.setattr("proxy_scraper.checker._sample_judge", stub)
+    from proxy_scraper.checker import _check_proxy
+
+    r = await _check_proxy(Proxy("1.2.3.4", 80), Protocol.HTTP, timeout=2.0, retries=2)
+    assert r.ok is True
+
+
+async def test_check_all_rejects_slow_flaky_proxy(monkeypatch) -> None:
+    values = iter([50.0, 5000.0])
+
+    async def stub(proxy, protocol, judge_url, *, timeout, **kwargs):
+        return next(values)
+
+    monkeypatch.setattr("proxy_scraper.checker._sample_judge", stub)
+    from proxy_scraper.checker import _check_proxy
+
+    r = await _check_proxy(Proxy("1.2.3.4", 80), Protocol.HTTP, timeout=10.0, retries=2)
+    assert r.ok is False

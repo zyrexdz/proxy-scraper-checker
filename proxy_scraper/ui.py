@@ -29,8 +29,6 @@ from .theme import AMBER, CYAN, GREEN, MUTED, RED  # noqa: F401  (re-exported fo
 
 YELLOW = AMBER
 
-
-# ---------------------------------------------------------------------------
 # Cross-platform console setup.
 #
 # On Windows, modern terminals (Windows Terminal, conhost on Win10 1607+
@@ -45,8 +43,6 @@ YELLOW = AMBER
 #
 # Either way, the user sees styled output and never a wall of escape codes.
 # Linux / macOS terminals universally support ANSI; auto-detection works.
-# ---------------------------------------------------------------------------
-
 
 def _enable_windows_vt() -> bool:
     """Best-effort: enable ENABLE_VIRTUAL_TERMINAL_PROCESSING on the
@@ -76,7 +72,6 @@ def _enable_windows_vt() -> bool:
     except (OSError, AttributeError):
         return False
 
-
 def _build_console() -> Console:
     """Construct the module-level :class:`Console` with the right flags."""
     if sys.platform == "win32":
@@ -89,11 +84,8 @@ def _build_console() -> Console:
     # Non-Windows: standard TTY handling.
     return Console()
 
-
 console = _build_console()
 
-
-# ---------------------------------------------------------------------------
 # Simple progress — the default.
 #
 # Rich's `Live` / `Progress` rely on ANSI escape codes (cursor-up, erase-line)
@@ -104,8 +96,6 @@ console = _build_console()
 # This class prints one line per update, throttled to ~5 lines per second,
 # and always ends with a clean final summary line. It is the default for the
 # CLI; switch to the rich TUI mode with ``--tui``.
-# ---------------------------------------------------------------------------
-
 
 class SimpleProgress:
     """Throttled line-based progress reporter.
@@ -199,14 +189,11 @@ class SimpleProgress:
         # Summary on stdout so it survives a `2>&1` redirect.
         console.print(f"  [bold {self.color}]{summary}[/]")
 
-
 def _ascii_progress_bar(pct: float, width: int = 30) -> str:
     """Plain-ASCII progress bar (no Unicode, no escape codes)."""
     filled = int(width * pct / 100)
     return "[" + "=" * filled + " " * (width - filled) + "]"
 
-
-# ---------------------------------------------------------------------------
 # Rich TUI dashboard — the new hotness.
 #
 # A multi-region Live display with:
@@ -218,8 +205,6 @@ def _ascii_progress_bar(pct: float, width: int = 30) -> str:
 # (piped / redirected) the SimpleDashboard / SimpleProgress classes are
 # used instead because Layout uses ANSI box drawing which doesn't always
 # survive capture.
-# ---------------------------------------------------------------------------
-
 
 class RichTUIDashboard:
     """Multi-region Live dashboard for the checker phase."""
@@ -388,7 +373,6 @@ class RichTUIDashboard:
         )
         return layout
 
-
 class RichTuiRunner:
     """Run the checker in a background task while showing a Live TUI."""
 
@@ -421,7 +405,6 @@ class RichTuiRunner:
             results = await task
             live.update(self.dashboard.render())
         return results
-
 
 class SimpleDashboard:
     """Plain-text checker dashboard — the replacement for the Rich Live panel.
@@ -521,13 +504,11 @@ class SimpleDashboard:
         )
         _sys.stderr.flush()
 
-
 def banner() -> Panel:
     from .providers import provider_names
     from .sources import ALL_SOURCES
 
     return theme.hero_banner(sources=len(ALL_SOURCES), providers=len(provider_names()))
-
 
 def summary_table(title: str, headers: list[str], rows: list[list[str]]) -> Table:
     table = Table(

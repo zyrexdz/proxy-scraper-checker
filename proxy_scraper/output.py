@@ -27,10 +27,8 @@ from .protocols import Protocol
 def _default_dir(out_dir: Path | None) -> Path:
     return Path(out_dir) if out_dir is not None else Path(".")
 
-
 def _today_name(stem: str, ext: str, out_dir: Path | None) -> Path:
     return _default_dir(out_dir) / f"{stem}_{date.today().isoformat()}.{ext}"
-
 
 def write_txt(
     results: Iterable[CheckResult], out_dir: Path | None = None
@@ -51,7 +49,6 @@ def write_txt(
         path.write_text("\n".join(sorted(set(addrs))) + "\n", encoding="utf-8")
         out.append(path)
     return out
-
 
 def write_txt_url(
     results: Iterable[CheckResult], out_dir: Path | None = None
@@ -76,7 +73,6 @@ def write_txt_url(
         out.append(path)
     return out
 
-
 def write_json(
     results: Iterable[CheckResult], out_dir: Path | None = None
 ) -> list[Path]:
@@ -91,7 +87,6 @@ def write_json(
         encoding="utf-8",
     )
     return [path]
-
 
 def write_csv(
     results: Iterable[CheckResult], out_dir: Path | None = None
@@ -111,7 +106,6 @@ def write_csv(
             writer.writerow(row)
     return [path]
 
-
 def write_combined(
     results: Iterable[CheckResult], out_dir: Path | None = None
 ) -> list[Path]:
@@ -124,12 +118,10 @@ def write_combined(
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return [path]
 
-
 def _addr_line(p: Proxy) -> str:
     if p.has_auth:
         return f"{p.user}:{p.passwd}@{p.ip}:{p.port}"
     return f"{p.ip}:{p.port}"
-
 
 # Format registry — used by the CLI to map user-friendly names to writers.
 WRITERS = {
@@ -139,7 +131,6 @@ WRITERS = {
     "csv": write_csv,
     "combined": write_combined,
 }
-
 
 def write_all(
     results: Iterable[CheckResult], *, formats: list[str], out_dir: Path | None = None

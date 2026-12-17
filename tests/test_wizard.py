@@ -1,9 +1,4 @@
-"""Tests for the interactive wizard.
-
-The wizard is driven by ``rich.prompt.Prompt.ask`` and friends. Tests
-monkeypatch those to return canned answers and verify the resulting plan
-matches.
-"""
+"""Tests for the interactive wizard."""
 
 from __future__ import annotations
 
@@ -12,50 +7,56 @@ from pathlib import Path
 
 from rich.console import Console
 
-from proxy_scraper.protocols import Protocol
+from proxy_scraper.protocols import ALL_PROTOCOLS, Protocol
 from proxy_scraper.wizard import run_wizard, wizard_to_namespace
 
 
-def _stub_prompts(monkeypatch, *, action="1", protocols="1,2,3", providers="", formats="1", preset="2", extra="n", filt="1", enrich="n"):
-    """Replace all wizard prompt inputs with deterministic values."""
+def _stub_menus(monkeypatch, *, action=0, protocols=None, providers=None, formats=None, preset=1, filt=0, enrich=0):
+    """Replace arrow-key menus with deterministic picks by prompt text."""
+    from proxy_scraper import menu
 
-    def _prompt(*args, **kwargs):
-        text = str(args[0]) if args else ""
-        if "choice" in text:
+    calls = {"count": 0}
+
+    def _choose(console, title, choices, *, multi=False, preselect=None, **kwargs):
+        if "What next" in title:
             return action
-        if "toggle" in text:
-            return protocols
-        if "pick providers" in text:
-            return providers
-        if "pick (e.g. 1,3)" in text:
-            return formats
-        if "preset" in text:
+        if "protocols" in title.lower():
+            return protocols if protocols is not None else list(range(len(choices)))
+        if "formats" in title.lower():
+            return formats if formats is not None else [0]
+        if "strict" in title.lower():
             return preset
-        if "target numbers" in text:
+        if "target filter" in title.lower():
             return filt
-        if "path to proxy file" in text:
-            return ""
-        return ""
+        if "Which targets" in title:
+            return [0, 1]
+        if "anonymity" in title.lower():
+            return enrich
+        if "Providers" in title:
+            return providers or []
+        return 0
 
-    def _confirm(*args, **kwargs):
-        text = str(args[0]) if args else ""
-        if "anonymity" in text:
-            return str(enrich).lower().startswith("y")
-        return "try again" not in text
+    monkeypatch.setattr(menu, "choose", _choose)
+    return calls
 
-    monkeypatch.setattr("rich.prompt.Prompt.ask", _prompt)
-    monkeypatch.setattr("rich.prompt.Confirm.ask", _confirm)
+
+def _stub_files(monkeypatch, path: Path | None = None):
+    from proxy_scraper import wizard as w
+
+    monkeypatch.setattr(w, "_prompt_input_file", lambda console: path)
+    monkeypatch.setattr("rich.prompt.Confirm.ask", lambda *a, **k: True)
+    monkeypatch.setattr("rich.prompt.Prompt.ask", lambda *a, **k: "")
     monkeypatch.setattr("rich.prompt.IntPrompt.ask", lambda *a, **k: 250)
     monkeypatch.setattr("rich.prompt.FloatPrompt.ask", lambda *a, **k: 8.0)
 
 
 def _silent_console():
-    """A Rich Console that writes to a throw-away StringIO."""
     return Console(force_terminal=False, file=io.StringIO(), width=80)
 
 
 def test_wizard_run_action(monkeypatch):
-    _stub_prompts(monkeypatch)
+    _stub_menus(monkeypatch, action=0)
+    _stub_files(monkeypatch)
     plan = run_wizard(_silent_console(), default_out_dir=Path("."))
     assert plan.get("__quit__") is not True
     assert plan["action"] == "run"
@@ -65,83 +66,94 @@ def test_wizard_run_action(monkeypatch):
 
 
 def test_wizard_scrape_action(monkeypatch):
-    _stub_prompts(monkeypatch, action="2")
+    _stub_menus(monkeypatch, action=1)
+    _stub_files(monkeypatch)
     plan = run_wizard(_silent_console(), default_out_dir=Path("."))
     assert plan["action"] == "scrape"
 
 
 def test_wizard_quit(monkeypatch):
-    _stub_prompts(monkeypatch, action="4")
+    _stub_menus(monkeypatch, action=3)
+    _stub_files(monkeypatch)
     plan = run_wizard(_silent_console(), default_out_dir=Path("."))
     assert plan.get("__quit__") is True
 
 
-def test_wizard_to_namespace():
+def test_wizard_providers_selected(monkeypatch):
+    from proxy_scraper import wizard as w
+
+    _stub_menus(monkeypatch)
+    _stub_files(monkeypatch)
+    monkeypatch.setattr(w, "_providers_fallback", lambda console, stats: ["proxifly", "monosans"])
+    plan = run_wizard(_silent_console(), default_out_dir=Path("."))
+    assert plan["providers"] == ["proxifly", "monosans"]
+
+
+def test_wizard_no_providers_means_all(monkeypatch):
+    from proxy_scraper import wizard as w
+
+    _stub_menus(monkeypatch)
+    _stub_files(monkeypatch)
+    monkeypatch.setattr(w, "_providers_fallback", lambda console, stats: None)
+    plan = run_wizard(_silent_console(), default_out_dir=Path("."))
+    assert plan["providers"] is None
+
+
+def test_wizard_enrich_yes(monkeypatch):
+    _stub_menus(monkeypatch, enrich=1)
+    _stub_files(monkeypatch)
+    plan = run_wizard(_silent_console(), default_out_dir=Path("."))
+    assert plan["enrich"] is True
+
+
+def test_wizard_to_namespace_sets_preset_values():
     plan = {
-        "action":         "run",
-        "protocols":      [Protocol.HTTP, Protocol.SOCKS5],
-        "formats":        ["txt", "json"],
-        "preset_name":    "balanced",
-        "preset_values":  {"timeout": 6.0, "max_latency_ms": 3500.0, "retries": 2, "concurrency": 300},
-        "extra_sources":  False,
-        "use_filter":     True,
-        "filter_targets": ["Cloudflare", "Discord"],
-        "input_file":     None,
-        "out_dir":        Path("./out"),
+        "action": "run",
+        "protocols": [Protocol.HTTP, Protocol.SOCKS5],
+        "providers": ["proxifly"],
+        "formats": ["txt", "json"],
+        "preset_name": "balanced",
+        "preset_values": {"timeout": 6.0, "max_latency_ms": 3500.0, "retries": 2, "concurrency": 300},
+        "extra_sources": False,
+        "use_filter": True,
+        "filter_targets": ["Cloudflare"],
+        "enrich": True,
+        "input_file": None,
+        "out_dir": Path("./out"),
     }
     ns = wizard_to_namespace(plan)
     assert ns.protocol == ["http", "socks5"]
     assert ns.output_format == ["txt", "json"]
     assert ns.preset == "balanced"
+    assert ns.timeout == 6.0
+    assert ns.max_latency == 3500.0
+    assert ns.retries == 2
     assert ns.concurrency == 300
-    assert ns.input_file is None
-    assert ns.extra_sources is False
-    assert ns.out_dir == Path("./out")
+    assert ns.enrich is True
+    assert ns.providers == ["proxifly"]
+    assert ns.filter_targets == ["Cloudflare"]
+    assert ns.non_interactive is False
 
 
-def test_wizard_provider_selection(monkeypatch):
-    _stub_prompts(monkeypatch, providers="proxifly,monosans")
-    plan = run_wizard(_silent_console(), default_out_dir=Path("."))
-    assert plan["providers"] == ["proxifly", "monosans"]
-    assert plan["enrich"] is False
-
-
-def test_wizard_all_providers_when_blank(monkeypatch):
-    _stub_prompts(monkeypatch, providers="")
-    plan = run_wizard(_silent_console(), default_out_dir=Path("."))
-    assert plan["providers"] is None
-
-
-def test_wizard_provider_numbers(monkeypatch):
-    _stub_prompts(monkeypatch, providers="1,2")
-    plan = run_wizard(_silent_console(), default_out_dir=Path("."))
-    assert plan["providers"] is not None
-    assert len(plan["providers"]) == 2
-
-
-def test_wizard_enrich_yes(monkeypatch):
-    _stub_prompts(monkeypatch, enrich="y")
-    plan = run_wizard(_silent_console(), default_out_dir=Path("."))
-    assert plan["enrich"] is True
-
-
-def test_wizard_enrich_reaches_namespace():
-    from proxy_scraper.wizard import wizard_to_namespace
-
+def test_wizard_namespace_has_all_attrs():
     plan = {
-        "action": "run",
-        "protocols": [Protocol.HTTP],
-        "providers": ["proxifly"],
+        "action": "scrape",
+        "protocols": list(ALL_PROTOCOLS),
+        "providers": None,
         "formats": ["txt"],
-        "preset_name": "balanced",
-        "preset_values": {"timeout": 6.0, "max_latency_ms": 3500.0, "retries": 2, "concurrency": 300},
+        "preset_name": "ultimate",
+        "preset_values": {"timeout": 3.0, "max_latency_ms": 1500.0, "retries": 1, "concurrency": 400},
         "extra_sources": False,
         "use_filter": False,
         "filter_targets": [],
-        "enrich": True,
+        "enrich": False,
         "input_file": None,
-        "out_dir": ".",
+        "out_dir": Path("."),
     }
     ns = wizard_to_namespace(plan)
-    assert ns.enrich is True
-    assert ns.providers == ["proxifly"]
+    for attr in (
+        "no_color", "non_interactive", "extra_sources", "config", "out_dir",
+        "output_format", "protocol", "preset", "timeout", "max_latency",
+        "retries", "concurrency", "input_file", "enrich", "providers", "filter_targets",
+    ):
+        assert hasattr(ns, attr), attr

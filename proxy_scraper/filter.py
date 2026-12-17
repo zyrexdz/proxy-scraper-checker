@@ -21,7 +21,6 @@ class TargetSite:
     def is_blocked(self, code: int) -> bool:
         return code in self.block_codes or code >= 500
 
-
 DEFAULT_TARGETS: tuple[TargetSite, ...] = (
     TargetSite("Cloudflare", "https://cloudflare.com/"),
     TargetSite("Discord", "https://discord.com/"),
@@ -40,15 +39,12 @@ DEFAULT_TARGETS: tuple[TargetSite, ...] = (
     TargetSite("GitHub", "https://github.com/"),
 )
 
-
 def all_targets() -> tuple[TargetSite, ...]:
     return DEFAULT_TARGETS
-
 
 def targets_by_names(names: Iterable[str]) -> tuple[TargetSite, ...]:
     by_name = {s.name: s for s in DEFAULT_TARGETS}
     return tuple(by_name[n] for n in names if n in by_name)
-
 
 async def _test_one(
     proxy: Proxy,
@@ -79,7 +75,6 @@ async def _test_one(
             return not site.is_blocked(resp.status)
     except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
         return False
-
 
 async def filter_targets(
     proxies: list[tuple[Proxy, Protocol]],

@@ -44,7 +44,6 @@ _URL_FORM = re.compile(
     r":(?P<port>\d{2,5})"
 )
 
-
 @dataclass(frozen=True)
 class Proxy:
     ip: str
@@ -69,17 +68,14 @@ class Proxy:
         host = f"[{self.ip}]" if ":" in self.ip else self.ip
         return f"{protocol.scheme}://{auth}{host}:{self.port}"
 
-
 def _valid_port(port: int) -> bool:
     return 1 <= port <= 65535
-
 
 def _valid_ip(ip: str) -> bool:
     try:
         return ip_address(ip).is_global
     except ValueError:
         return False
-
 
 def _from_url_form(text: str) -> Iterator[Proxy]:
     for m in _URL_FORM.finditer(text):
@@ -96,7 +92,6 @@ def _from_url_form(text: str) -> Iterator[Proxy]:
             passwd=m.group("pass") or "",
         )
 
-
 def _protocol_matches(tag: str | None, expected: Protocol | None) -> bool:
     if expected is None or not tag:
         return True
@@ -108,7 +103,6 @@ def _protocol_matches(tag: str | None, expected: Protocol | None) -> bool:
     if expected == Protocol.SOCKS5:
         return "socks5" in lowered
     return True
-
 
 def _from_structured(text: str, expected: Protocol | None) -> Iterator[Proxy] | None:
     try:
@@ -153,7 +147,6 @@ def _from_structured(text: str, expected: Protocol | None) -> Iterator[Proxy] | 
         )
     return iter(out)
 
-
 def _from_text(text: str) -> Iterator[Proxy]:
     seen: set[tuple[str, int]] = set()
 
@@ -191,7 +184,6 @@ def _from_text(text: str) -> Iterator[Proxy]:
             seen.add((ip, port))
             yield Proxy(ip=ip, port=port)
 
-
 def parse(text: str, *, expected: Protocol | None = None) -> set[Proxy]:
     if not text:
         return set()
@@ -203,7 +195,6 @@ def parse(text: str, *, expected: Protocol | None = None) -> set[Proxy]:
             return set(items)
 
     return set(_from_text(text))
-
 
 def parse_file(path: str, *, expected: Protocol | None = None) -> set[Proxy]:
     try:

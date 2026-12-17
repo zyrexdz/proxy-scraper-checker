@@ -18,7 +18,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import __version__
-from .checker import CheckResult, check_all, enrich_results
+from .checker import CheckResult, check_all, enrich_results, prefilter
 from .config import Config
 from .filter import filter_targets, targets_by_names
 from .output import write_all
@@ -33,6 +33,7 @@ from .providers import (
 from .scraper import scrape
 from .sources import SourceHealthBook
 from .ui import (
+    CYAN,
     GREEN,
     MUTED,
     RED,
@@ -42,11 +43,9 @@ from .ui import (
     console,
     summary_table,
 )
-from .utils import raise_fd_limit_windows
+from .utils import raise_fd_limit_windows, run_async
 
-# ---------------------------------------------------------------------------
 # Quality presets — exposed as CLI choices for ``--preset``.
-# ---------------------------------------------------------------------------
 
 PRESETS = {
     "ultimate": dict(timeout=3.0, max_latency_ms=1500.0, retries=1, concurrency=400),
@@ -54,7 +53,6 @@ PRESETS = {
     "recommended": dict(timeout=8.0, max_latency_ms=6000.0, retries=3, concurrency=250),
     "catch-all": dict(timeout=15.0, max_latency_ms=12000.0, retries=3, concurrency=150),
 }
-
 
 def build_parser() -> argparse.ArgumentParser:
     """Build the CLI parser.
@@ -126,7 +124,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     return parser
 
-
 def _resolve_command(args: argparse.Namespace) -> str:
     """Pick the pipeline mode from the parsed args."""
     if args.scrape and args.input_file is not None:
@@ -137,14 +134,12 @@ def _resolve_command(args: argparse.Namespace) -> str:
         return "check"
     return "run"
 
-
 _PRESET_KEYS = (
     ("timeout", "timeout"),
     ("max_latency", "max_latency_ms"),
     ("retries", "retries"),
     ("concurrency", "concurrency"),
 )
-
 
 def _apply_preset(args: argparse.Namespace, cfg: Config | None = None) -> dict:
     preset = PRESETS.get(args.preset) or PRESETS["balanced"]
@@ -159,23 +154,17 @@ def _apply_preset(args: argparse.Namespace, cfg: Config | None = None) -> dict:
             out[preset_key] = preset[preset_key]
     return out
 
-
 def _select_protocols(args: argparse.Namespace) -> list[Protocol]:
     raw = args.protocol or [p.value for p in ALL_PROTOCOLS]
     return [Protocol.parse(p) for p in raw]
 
-
-# ---------------------------------------------------------------------------
 # Pipeline phases.
-# ---------------------------------------------------------------------------
-
 
 def _scrape_status_line(total_sources: int, protocols) -> str:
     """Build the scrape-start status line with correct singular/plural."""
     proto_word = "protocol" if len(protocols) == 1 else "protocols"
     src_word = "source" if total_sources == 1 else "sources"
     return f"Scraping {total_sources} {src_word} across {len(protocols)} {proto_word}."
-
 
 async def _do_scrape(
     protocols: list[Protocol],
@@ -222,7 +211,6 @@ async def _do_scrape(
     )
     return out
 
-
 async def _do_check(
     scraped: dict[Protocol, set[Proxy]],
     preset_args: dict,
@@ -239,6 +227,19 @@ async def _do_check(
         return []
 
     label = ", ".join(sorted(p.value for p in scraped))
+    if preset_args.get("prefilter", True):
+        total_in = len(flat)
+        pre = SimpleProgress("Prefiltering (TCP reachability)", total_in, color=CYAN)
+        pre.start()
+
+        def on_prefilter(done: int, _total: int, alive: int) -> None:
+            pre.update(done, extra=f"{alive:,} reachable")
+
+        scraped = await prefilter(scraped, concurrency=1500, timeout=0.7, progress_cb=on_prefilter)
+        pre.finish(f"Prefilter kept {sum(len(v) for v in scraped.values()):,} of {total_in:,} candidates")
+        flat = [(p, proto) for proto in sorted(scraped) for p in scraped[proto]]
+        if not flat:
+            return []
 
     if not show_dashboard:
 
@@ -327,15 +328,10 @@ async def _do_check(
     dashboard.finish(total_working=len(filtered))
     return filtered
 
-
 def _ok_within_latency(results: list[CheckResult], max_latency_ms: float) -> list[CheckResult]:
     return [r for r in results if r.ok and r.latency_ms <= max_latency_ms]
 
-
-# ---------------------------------------------------------------------------
 # File mode — validate a previously scraped file.
-# ---------------------------------------------------------------------------
-
 
 def _parse_input_file(path: Path, types: list[Protocol]) -> dict[Protocol, set[Proxy]]:
     """Parse a proxy file, honouring a protocol prefix or scheme when present."""
@@ -367,11 +363,7 @@ def _parse_input_file(path: Path, types: list[Protocol]) -> dict[Protocol, set[P
         return {}
     return {k: v for k, v in out.items() if v}
 
-
-# ---------------------------------------------------------------------------
 # Command implementations.
-# ---------------------------------------------------------------------------
-
 
 async def cmd_scrape(args: argparse.Namespace) -> int:
     cfg = Config.load(args.config)
@@ -399,7 +391,6 @@ async def cmd_scrape(args: argparse.Namespace) -> int:
         console.print(f"  [bold {GREEN}]Saved:[/] " + ", ".join(str(p) for p in written))
     return 0
 
-
 async def cmd_check(args: argparse.Namespace) -> int:
     if not args.input_file or not args.input_file.exists():
         console.print(f"[red]Input file not found: {args.input_file}[/red]")
@@ -423,7 +414,6 @@ async def cmd_check(args: argparse.Namespace) -> int:
     written = write_all(results, formats=formats, out_dir=out_dir)
     _print_summary(results, written)
     return 0
-
 
 async def cmd_run(args: argparse.Namespace) -> int:
     cfg = Config.load(args.config)
@@ -464,7 +454,6 @@ async def cmd_run(args: argparse.Namespace) -> int:
     _print_summary(results, written)
     return 0
 
-
 def _providers_from(args: argparse.Namespace, cfg: Config) -> list[str] | None:
     raw = getattr(args, "providers", None)
     selected = parse_provider_list(raw)
@@ -475,7 +464,6 @@ def _providers_from(args: argparse.Namespace, cfg: Config) -> list[str] | None:
         if bad:
             console.print(f"[yellow]Unknown provider(s): {', '.join(bad)}[/yellow]")
     return selected
-
 
 def print_providers(protocols: list[Protocol] | None = None, selected: list[str] | None = None) -> int:
     from . import theme
@@ -501,7 +489,6 @@ def print_providers(protocols: list[Protocol] | None = None, selected: list[str]
     )
     return 0
 
-
 async def _maybe_enrich(
     results: list[CheckResult], cfg: Config, args: argparse.Namespace
 ) -> list[CheckResult]:
@@ -512,12 +499,10 @@ async def _maybe_enrich(
         return results
     return await enrich_results(results, anonymity=anonymity, geo=geo)
 
-
 def _output_settings(args: argparse.Namespace, cfg: Config) -> tuple[list[str], Path]:
     formats = args.output_format or cfg.output.formats or ["txt"]
     out_dir = args.out_dir if args.out_dir is not None else Path(cfg.output.out_dir)
     return formats, out_dir
-
 
 def _filter_settings(args: argparse.Namespace, cfg: Config) -> list[str] | None:
     wizard_targets = getattr(args, "filter_targets", None)
@@ -526,7 +511,6 @@ def _filter_settings(args: argparse.Namespace, cfg: Config) -> list[str] | None:
     if cfg.filter.enabled and cfg.filter.targets:
         return list(cfg.filter.targets)
     return None
-
 
 async def _apply_target_filter(
     results: list[CheckResult], target_names: list[str], *, timeout: float
@@ -554,7 +538,6 @@ async def _apply_target_filter(
 
     return [r for r in results if not r.ok or (r.proxy, r.protocol) in passing]
 
-
 def _print_summary(results: list[CheckResult], written: list[Path]) -> None:
     ok = [r for r in results if r.ok]
     console.print()
@@ -570,11 +553,7 @@ def _print_summary(results: list[CheckResult], written: list[Path]) -> None:
     if not ok:
         console.print("[yellow]No working proxies found.[/yellow]")
 
-
-# ---------------------------------------------------------------------------
 # Entry point.
-# ---------------------------------------------------------------------------
-
 
 def main(argv: Sequence[str] | None = None) -> int:
     raise_fd_limit_windows()
@@ -616,16 +595,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         if cmd == "scrape":
-            rc = asyncio.run(cmd_scrape(args))
+            rc = run_async(cmd_scrape(args))
         elif cmd == "check":
-            rc = asyncio.run(cmd_check(args))
+            rc = run_async(cmd_check(args))
         else:
-            rc = asyncio.run(cmd_run(args))
+            rc = run_async(cmd_run(args))
     except KeyboardInterrupt:
         console.print("\n[red]Interrupted by user.[/red]")
         return 130
     return rc
-
 
 if __name__ == "__main__":  # pragma: no cover
     sys.exit(main())

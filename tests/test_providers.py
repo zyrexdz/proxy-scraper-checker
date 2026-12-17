@@ -88,10 +88,15 @@ def test_provider_stats_lists_protocols() -> None:
 
 
 def test_provider_of_github_owner() -> None:
-    source = Source("https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt", Protocol.HTTP)
+    source = Source(
+        "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt", Protocol.HTTP
+    )
     assert provider_of(source) == "monosans"
 
 
 def test_provider_of_jsdelivr_owner() -> None:
-    source = Source("https://cdn.jsdelivr.net/gh/proxifly/free-proxy-list@main/proxies/protocols/http/data.txt", Protocol.HTTP)
+    source = Source(
+        "https://cdn.jsdelivr.net/gh/proxifly/free-proxy-list@main/proxies/protocols/http/data.txt",
+        Protocol.HTTP,
+    )
     assert provider_of(source) == "proxifly"
