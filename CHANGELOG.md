@@ -14,8 +14,15 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 - README rewritten in plain English for newcomers: what it does, easy start,
   where files go, providers, presets, how the test works.
+- README now links the Windows .exe download on the release page.
 - Em and en dashes removed everywhere; plain hyphens only.
 - CLI Ctrl-C message is now "Stopped."
+- After the menu, runs now go into `output/` as intended; before, they could
+  land in the current folder.
+
+### Fixed
+- Release workflow smoke-tests the built exe and writes friendly release
+  notes.
 
 ## [3.3.0] - 2026-12-18
 

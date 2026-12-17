@@ -41,6 +41,7 @@ def captured_stderr(monkeypatch: pytest.MonkeyPatch):
 def test_simple_progress_line_per_update_when_not_tty(capsys: pytest.CaptureFixture) -> None:
     """When stderr isn't a TTY, each update is its own line (no \r)."""
     import time as _t
+
     p = SimpleProgress("Scraping", total=5)
     p.start()
     for i in range(1, 6):
@@ -55,7 +56,9 @@ def test_simple_progress_line_per_update_when_not_tty(capsys: pytest.CaptureFixt
     assert "Scraping complete" in out
 
 
-def test_simple_progress_tty_mode_uses_cr(capsys: pytest.CaptureFixture, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_simple_progress_tty_mode_uses_cr(
+    capsys: pytest.CaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """When stderr IS a TTY, updates overwrite in place using \r."""
     fake = _FakeStderr(is_tty=True)
     # Capsys already captured stderr; monkeypatching after is fine because
@@ -71,6 +74,7 @@ def test_simple_progress_tty_mode_uses_cr(capsys: pytest.CaptureFixture, monkeyp
 
 def test_simple_dashboard_basic(capsys: pytest.CaptureFixture) -> None:
     import time as _t
+
     d = SimpleDashboard(total=10, label="http", threads=200)
     d.start()
     for i in range(1, 11):
@@ -93,6 +97,7 @@ def test_simple_progress_final_summary_on_stdout(capsys: pytest.CaptureFixture) 
     captured = capsys.readouterr()
     # Final summary on stdout.
     import re
+
     plain_out = re.sub(r"\[[0-9;]*m", "", captured.out)
     assert "Scraped 1000 proxies from 3 sources" in plain_out
     assert "Scraping complete" in captured.err
@@ -132,6 +137,7 @@ def test_summary_table_markup_balanced() -> None:
 def test_console_initialization() -> None:
     """The module-level Console must initialize without crashing."""
     from proxy_scraper import ui
+
     assert ui.console is not None
     # On non-Windows it defaults; on Windows we always set legacy_windows
     # explicitly (True if VT enable failed, False if it succeeded).

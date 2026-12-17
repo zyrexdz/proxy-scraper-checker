@@ -295,7 +295,7 @@ def _ask_protocols_and_formats(console: Console, state: _State) -> None:
 
 def run_wizard(console: Console, *, default_out_dir: Path | None = None) -> dict:
     state = _State()
-    out_dir = default_out_dir if default_out_dir is not None else Path(".")
+    out_dir = default_out_dir
     _header(console)
 
     while True:

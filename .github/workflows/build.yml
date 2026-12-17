@@ -28,20 +28,35 @@ jobs:
           pip install -r requirements.txt
           pip install pyinstaller
 
-      - name: Build Standalone Executable
+      - name: Build standalone executable
         run: |
           pyinstaller --onefile --clean --name "ZyreProxyScraper" main.py
 
-      - name: Upload Artifact
+      - name: Smoke test the executable
+        run: |
+          dist\ZyreProxyScraper.exe --version
+          dist\ZyreProxyScraper.exe --help
+
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ZyreProxyScraper-windows-amd64
           path: dist/ZyreProxyScraper.exe
 
-      - name: Create Release
+      - name: Create release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           files: dist/ZyreProxyScraper.exe
+          generate_release_notes: true
+          body: |
+            Download `ZyreProxyScraper.exe` below and double-click it.
+            No Python needed.
+
+            What it does:
+            - Pulls free proxies from 136 public lists.
+            - Throws out dead ones, keeps the ones that really work.
+            - Saves them to `output/run_<date>/` as it runs.
+            - Simple arrow-key menu.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

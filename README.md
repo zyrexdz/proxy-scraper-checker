@@ -1,6 +1,8 @@
 # Zyre Proxy Scraper & Checker
 
 [![CI](https://github.com/zyrexdz/proxy-scraper-checker/actions/workflows/ci.yml/badge.svg)](https://github.com/zyrexdz/proxy-scraper-checker/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/zyrexdz/proxy-scraper-checker?label=release)](https://github.com/zyrexdz/proxy-scraper-checker/releases/latest)
+[![Download](https://img.shields.io/badge/download-.exe-brightgreen)](https://github.com/zyrexdz/proxy-scraper-checker/releases/latest)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -22,7 +24,11 @@ Download proxies -> throw out the dead ones -> test the rest -> save working one
 
 ## Easy start
 
-**Windows:** double-click `start.bat`. That is it.
+**Windows, no Python needed:** download `ZyreProxyScraper.exe` from the
+[latest release](https://github.com/zyrexdz/proxy-scraper-checker/releases/latest)
+and double-click it. That is it.
+
+**Windows, from source:** double-click `start.bat`.
 
 **Linux or macOS:**
 
