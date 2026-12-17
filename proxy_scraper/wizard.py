@@ -15,11 +15,11 @@ from .providers import provider_stats
 
 _VALID_FORMATS = ["txt", "txt-url", "json", "csv", "combined"]
 _FORMAT_DETAILS = {
-    "txt": "ip:port per line",
-    "txt-url": "protocol://user:pass@ip:port",
-    "json": "with latency/country/anonymity",
-    "csv": "spreadsheet friendly",
-    "combined": "one TXT with all protocols",
+    "txt": "just ip:port, one file per protocol",
+    "txt-url": "socks5://user:pass@ip:port style",
+    "json": "with latency, country, anonymity",
+    "csv": "for spreadsheets",
+    "combined": "one txt with all protocols mixed",
 }
 
 
@@ -41,6 +41,11 @@ def _header(console: Console) -> None:
     console.print()
 
 
+def _line(console: Console, state: _State) -> None:
+    console.print(_summary(state))
+    console.print()
+
+
 def _summary(state: _State) -> Text:
     g = theme.glyphs()
     line = Text()
@@ -50,19 +55,19 @@ def _summary(state: _State) -> Text:
         ("output", ", ".join(state.formats)),
         ("preset", state.preset_name),
         ("filter", "on" if state.filter_targets else "off"),
-        ("enrich", "on" if state.enrich else "off"),
+        ("tags", "on" if state.enrich else "off"),
     ]
-    for index, (key, value) in enumerate(pieces):
+    for index, (name, value) in enumerate(pieces):
         if index:
             line.append(f"  {g['dot']}  ", style=theme.DIM)
-        line.append(f"{key} ", style=theme.MUTED)
+        line.append(f"{name} ", style=theme.MUTED)
         line.append(value, style=theme.WHITE)
     return line
 
 
 def _prompt_input_file(console: Console) -> Path | None:
     while True:
-        raw = Prompt.ask("path to proxy file")
+        raw = Prompt.ask("path to the proxy file")
         path = Path(raw.strip())
         if path.is_file():
             return path
@@ -73,8 +78,8 @@ def _prompt_input_file(console: Console) -> Path | None:
 
 def _providers_fallback(console: Console, stats) -> list[str] | None:
     console.print(theme.provider_table(stats))
-    raw = Prompt.ask("provider numbers or names (blank = all)", default="").strip()
-    if not raw:
+    raw = Prompt.ask("numbers or names, comma separated (blank = all)", default="").strip()
+    if not raw or raw.lower() in ("all", "*"):
         return None
     picked: list[str] = []
     for part in raw.split(","):
@@ -90,16 +95,15 @@ def _providers_fallback(console: Console, stats) -> list[str] | None:
     return picked or None
 
 
-def _choose_providers(console: Console, state: _State) -> None:
+def _pick_providers(console: Console, state: _State) -> None:
     stats = provider_stats(protocols=list(state.protocols))
     if not stats:
-        console.print("  no providers available", style=theme.MUTED)
+        console.print("  no providers for that protocol choice", style=theme.MUTED)
         return
 
     reader = keys.KeyReader()
     if not reader.interactive or not getattr(console, "is_terminal", False):
-        picked = _providers_fallback(console, stats)
-        state.providers = picked
+        state.providers = _providers_fallback(console, stats)
         return
 
     from rich.live import Live
@@ -113,13 +117,14 @@ def _choose_providers(console: Console, state: _State) -> None:
             theme.provider_table(stats, selected=selected, cursor=cursor),
             Text(""),
             Text(
-                f"  {len(selected)} selected  {theme.glyphs()['dot']}  "
-                f"~{total_opt:,} proxies",
+                f"  {len(selected)} ticked  {theme.glyphs()['dot']}  ~{total_opt:,} proxies last time",
                 style=theme.MUTED,
             ),
         )
         return theme.menu_frame(
-            "Providers", body, hint="up/down move   space toggle   a all/none   enter save   esc back"
+            "Providers",
+            body,
+            hint="up/down move   space tick/untick   a all/none   enter save   esc back",
         )
 
     with reader, Live(frame(), console=console, transient=True, auto_refresh=False) as live:
@@ -144,55 +149,59 @@ def _choose_providers(console: Console, state: _State) -> None:
     state.providers = [stats[i].name for i in sorted(selected)] or None
 
 
-def _choose_protocols(console: Console, state: _State) -> None:
+def _pick_protocols(console: Console, state: _State) -> None:
     choices = [menu.Choice(p.label) for p in ALL_PROTOCOLS]
     picked = menu.choose(
         console,
-        "Protocols",
+        "Which protocols?",
         choices,
         multi=True,
         preselect=[i for i, p in enumerate(ALL_PROTOCOLS) if p in state.protocols],
-        fallback_prompt="protocols (e.g. 1,3)",
+        fallback_prompt="protocols (for example 1,3)",
         fallback_default="1,2,3",
     )
-    indexes = picked if isinstance(picked, list) else []
-    if indexes:
-        state.protocols = [ALL_PROTOCOLS[i] for i in indexes]
+    if picked is None:
+        return
+    indexes = picked if isinstance(picked, list) else [picked]
+    state.protocols = [ALL_PROTOCOLS[i] for i in indexes] or list(ALL_PROTOCOLS)
 
 
-def _choose_formats(console: Console, state: _State) -> None:
+def _pick_formats(console: Console, state: _State) -> None:
     choices = [menu.Choice(fmt, detail=_FORMAT_DETAILS[fmt]) for fmt in _VALID_FORMATS]
     picked = menu.choose(
         console,
-        "Output formats",
+        "What should the file look like?",
         choices,
         multi=True,
         preselect=[i for i, f in enumerate(_VALID_FORMATS) if f in state.formats],
-        fallback_prompt="formats (e.g. 1,3)",
+        fallback_prompt="formats (for example 1,3)",
         fallback_default="1",
     )
-    indexes = picked if isinstance(picked, list) else []
-    if indexes:
-        state.formats = [_VALID_FORMATS[i] for i in indexes]
+    if picked is None:
+        return
+    indexes = picked if isinstance(picked, list) else [picked]
+    state.formats = [_VALID_FORMATS[i] for i in indexes] or ["txt"]
 
 
-def _choose_preset(console: Console, state: _State) -> None:
+def _pick_preset(console: Console, state: _State) -> None:
     rows = [
-        ("ultimate", "ULTIMATE", "3s timeout, 1.5s max ping, 1 try"),
-        ("balanced", "BALANCED", "6s timeout, 3.5s max ping, 2 tries"),
-        ("recommended", "RECOMMENDED", "8s timeout, 6s max ping, 3 tries"),
-        ("catch-all", "CATCH-ALL", "15s timeout, 12s max ping, 3 tries"),
-        ("custom", "CUSTOM", "set the values yourself"),
+        ("ultimate", "ULTIMATE", "fast only, 3s timeout, 1.5s max ping"),
+        ("balanced", "BALANCED", "normal, 6s timeout, 3.5s max ping"),
+        ("recommended", "RECOMMENDED", "more proxies, 8s timeout, 6s max ping"),
+        ("catch-all", "CATCH-ALL", "slow too, 15s timeout"),
+        ("custom", "CUSTOM", "type your own numbers"),
     ]
     choices = [menu.Choice(label, detail=desc) for _, label, desc in rows]
     index = menu.choose(
         console,
-        "Quality preset",
+        "How strict?",
         choices,
         preselect=[i for i, row in enumerate(rows) if row[0] == state.preset_name],
         fallback_prompt="preset",
         fallback_default="2",
     )
+    if index is None:
+        return
     chosen = rows[index if isinstance(index, int) else 1][0]
     if chosen != "custom":
         state.preset_name = chosen
@@ -200,8 +209,8 @@ def _choose_preset(console: Console, state: _State) -> None:
         return
     state.preset_name = "custom"
     threads = IntPrompt.ask("threads", default=250)
-    timeout = FloatPrompt.ask("timeout per check (s)", default=8.0)
-    max_ping = FloatPrompt.ask("max ping (ms)", default=5000.0)
+    timeout = FloatPrompt.ask("timeout per check in seconds", default=8.0)
+    max_ping = FloatPrompt.ask("max ping in ms", default=5000.0)
     retries = IntPrompt.ask("retries", default=2)
     state.preset_values = {
         "timeout": timeout,
@@ -211,15 +220,19 @@ def _choose_preset(console: Console, state: _State) -> None:
     }
 
 
-def _choose_filter(console: Console, state: _State) -> None:
+def _pick_filter(console: Console, state: _State) -> None:
     targets = [s.name for s in DEFAULT_TARGETS]
     choices = [
-        menu.Choice("No filter"),
-        menu.Choice("Quick", detail="Cloudflare, Discord, Google"),
-        menu.Choice("Full", detail=f"all {len(targets)} sites"),
-        menu.Choice("Custom"),
+        menu.Choice("None", detail="keep everything that works"),
+        menu.Choice("Quick", detail="drop proxies blocked on Cloudflare, Discord, Google"),
+        menu.Choice("All sites", detail=f"test all {len(targets)} sites (slow)"),
+        menu.Choice("Pick sites", detail="choose from the list"),
     ]
-    index = menu.choose(console, "Target filter", choices, preselect=[0], fallback_prompt="filter", fallback_default="1")
+    index = menu.choose(
+        console, "Filter out proxies blocked on big sites?", choices, fallback_prompt="filter", fallback_default="1"
+    )
+    if index is None:
+        return
     choice = index if isinstance(index, int) else 0
     if choice == 0:
         state.filter_targets = []
@@ -230,41 +243,50 @@ def _choose_filter(console: Console, state: _State) -> None:
     else:
         picked = menu.choose(
             console,
-            "Targets",
+            "Which sites?",
             [menu.Choice(name) for name in targets],
             multi=True,
-            preselect=[0, 1, 4] if len(targets) > 4 else [0],
-            fallback_prompt="target numbers",
-            fallback_default="1,2,5",
+            fallback_prompt="site numbers",
+            fallback_default="1",
         )
-        indexes = picked if isinstance(picked, list) else []
+        if picked is None:
+            return
+        indexes = picked if isinstance(picked, list) else [picked]
         state.filter_targets = [targets[i] for i in indexes]
 
 
-def _settings_menu(console: Console, state: _State) -> None:
+def _settings(console: Console, state: _State) -> None:
     while True:
+        _line(console, state)
         choices = [
             menu.Choice("Protocols", detail=", ".join(p.value for p in state.protocols)),
-            menu.Choice("Output formats", detail=", ".join(state.formats)),
-            menu.Choice("Quality preset", detail=state.preset_name),
-            menu.Choice("Target filter", detail=", ".join(state.filter_targets) or "off"),
-            menu.Choice("Anonymity + country", detail="on" if state.enrich else "off"),
+            menu.Choice("Output", detail=", ".join(state.formats)),
+            menu.Choice("Strictness", detail=state.preset_name),
+            menu.Choice("Site filter", detail=", ".join(state.filter_targets) or "none"),
+            menu.Choice("Tag country + anonymity", detail="on" if state.enrich else "off"),
             menu.Choice("Back"),
         ]
-        index = menu.choose(console, "Settings", choices, preselect=[5], fallback_prompt="setting", fallback_default="6")
-        choice = index if isinstance(index, int) else 5
-        if choice == 0:
-            _choose_protocols(console, state)
-        elif choice == 1:
-            _choose_formats(console, state)
-        elif choice == 2:
-            _choose_preset(console, state)
-        elif choice == 3:
-            _choose_filter(console, state)
-        elif choice == 4:
-            state.enrich = not state.enrich
-        else:
+        index = menu.choose(
+            console, "Settings", choices, preselect=[5], fallback_prompt="number", fallback_default="6"
+        )
+        if index is None or index == 5:
             return
+        if index == 0:
+            _pick_protocols(console, state)
+        elif index == 1:
+            _pick_formats(console, state)
+        elif index == 2:
+            _pick_preset(console, state)
+        elif index == 3:
+            _pick_filter(console, state)
+        elif index == 4:
+            state.enrich = not state.enrich
+
+
+def _ask_protocols_and_formats(console: Console, state: _State) -> None:
+    _pick_protocols(console, state)
+    _pick_formats(console, state)
+    _pick_preset(console, state)
 
 
 def run_wizard(console: Console, *, default_out_dir: Path | None = None) -> dict:
@@ -273,45 +295,39 @@ def run_wizard(console: Console, *, default_out_dir: Path | None = None) -> dict
     _header(console)
 
     while True:
-        console.print(_summary(state))
-        console.print()
+        _line(console, state)
         choices = [
-            menu.Choice("Scrape + validate", detail="pull fresh proxies and check them"),
-            menu.Choice("Scrape only", detail="pull proxies, no checking"),
-            menu.Choice("Validate a file", detail="check a list you already have"),
+            menu.Choice("Scrape and check", detail="download fresh proxies and test them"),
+            menu.Choice("Scrape only", detail="just download, no testing"),
+            menu.Choice("Check a file", detail="test a list you already have"),
             menu.Choice(
                 "Providers",
-                detail="all" if state.providers is None else f"{len(state.providers)} selected",
+                detail="all" if state.providers is None else f"{len(state.providers)} picked",
             ),
-            menu.Choice("Settings", detail="protocols, output, preset, filter, enrich"),
+            menu.Choice("More options", detail="protocols, output, strictness, filter, tags"),
             menu.Choice("Quit"),
         ]
         index = menu.choose(
-            console,
-            "What do you want to do?",
-            choices,
-            preselect=[0],
-            fallback_prompt="choice",
-            fallback_default="1",
-            hint="up/down move   enter choose",
+            console, "What do you want to do?", choices, fallback_prompt="number", fallback_default="1"
         )
         choice = index if isinstance(index, int) else 0
-        if choice in (3, 4):
-            if choice == 3:
-                _choose_providers(console, state)
-            else:
-                _settings_menu(console, state)
-            console.print()
+        if choice == 3:
+            _pick_providers(console, state)
+            continue
+        if choice == 4:
+            _settings(console, state)
             continue
         if choice == 5:
             return {"__quit__": True}
         action = ("run", "scrape", "check")[choice]
+        if action in ("run", "scrape"):
+            _ask_protocols_and_formats(console, state)
         if action == "check":
             path = _prompt_input_file(console)
             if path is None:
                 return {"__quit__": True}
             state.input_file = path
-        if not Confirm.ask("start?", default=True):
+        if not Confirm.ask("start now?", default=True):
             return {"__quit__": True}
         return {
             "action": action,

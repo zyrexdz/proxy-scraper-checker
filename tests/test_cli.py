@@ -139,11 +139,11 @@ def test_scrape_message_singular_plural() -> None:
     """The status line pluralizes 'source' and 'protocol' correctly."""
     from proxy_scraper.cli import _scrape_status_line
 
-    assert _scrape_status_line(1, ["http"]) == "Scraping 1 source across 1 protocol."
+    assert _scrape_status_line(1, ["http"]) == "Downloading from 1 source (1 protocol)"
     assert (
-        _scrape_status_line(150, ["http", "socks4", "socks5"]) == "Scraping 150 sources across 3 protocols."
+        _scrape_status_line(150, ["http", "socks4", "socks5"]) == "Downloading from 150 sources (3 protocols)"
     )
-    assert _scrape_status_line(2, ["http"]) == "Scraping 2 sources across 1 protocol."
+    assert _scrape_status_line(2, ["http"]) == "Downloading from 2 sources (1 protocol)"
 
 
 def test_apply_preset_custom_does_not_crash() -> None:
@@ -253,3 +253,43 @@ async def test_enrich_flag_forces_both(monkeypatch) -> None:
     results = [CheckResult(proxy=Proxy("1.2.3.4", 80), protocol=Protocol.HTTP, ok=True)]
     await _maybe_enrich(results, Config(), args)
     assert captured == {"anonymity": True, "geo": True}
+
+
+def test_providers_from_accepts_wizard_list() -> None:
+    from proxy_scraper.cli import _providers_from
+    from proxy_scraper.config import Config
+
+    args = build_parser().parse_args([])
+    args.providers = ["proxifly"]
+    assert _providers_from(args, Config()) == ["proxifly"]
+
+
+def test_providers_from_accepts_comma_string() -> None:
+    from proxy_scraper.cli import _providers_from
+    from proxy_scraper.config import Config
+
+    args = build_parser().parse_args(["--providers", "proxifly,monosans"])
+    assert _providers_from(args, Config()) == ["proxifly", "monosans"]
+
+
+def test_wizard_plan_runs_into_providers_from() -> None:
+    from proxy_scraper.cli import _providers_from
+    from proxy_scraper.config import Config
+    from proxy_scraper.protocols import Protocol
+    from proxy_scraper.wizard import wizard_to_namespace
+
+    plan = {
+        "action": "run",
+        "protocols": [Protocol.HTTP],
+        "providers": ["proxifly"],
+        "formats": ["txt"],
+        "preset_name": "balanced",
+        "preset_values": {"timeout": 6.0, "max_latency_ms": 3500.0, "retries": 2, "concurrency": 300},
+        "use_filter": False,
+        "filter_targets": [],
+        "enrich": False,
+        "input_file": None,
+        "out_dir": None,
+    }
+    ns = wizard_to_namespace(plan)
+    assert _providers_from(ns, Config()) == ["proxifly"]

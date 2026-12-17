@@ -29,33 +29,36 @@ python main.py --list-providers                     # provider list and counts
 
 ## Menu
 
-Running `main.py` with no flags shows a small menu you drive with the arrow
-keys (enter selects):
+Run `main.py` with no flags and you get a small menu. Use the arrow keys to
+move, enter to pick, esc to go back.
 
 ```
 What do you want to do?
-  > Scrape + validate      pull fresh proxies and check them
-    Scrape only            pull proxies, no checking
-    Validate a file        check a list you already have
-    Providers              all
-    Settings               protocols, output, preset, filter, enrich
+  > Scrape and check   download fresh proxies and test them
+    Scrape only        just download, no testing
+    Check a file       test a list you already have
+    Providers          all
+    More options       protocols, output, strictness, filter, tags
     Quit
 ```
 
-`Providers` and `Settings` open their own screens and return to this menu.
-Providers is off by default (all providers are used) until you open it and
-pick a subset. Settings holds: protocols, output formats, quality preset,
-target filter, anonymity + country tagging.
+A line above the menu shows what is currently selected, like
+`protocols http, socks4, socks5 · providers all · output txt · preset balanced · filter off · tags off`.
 
-Each menu screen shows the current choice line under it, e.g.
-`protocols http · providers all · output txt · preset balanced · filter off · enrich off`.
+When you pick scrape or check, it asks which protocols and output format you
+want (tick with space, enter to move on), then how strict the check should be.
+
+`Providers` opens the provider list. Nothing is ticked until you tick it;
+enter saves and unticking everything means all providers. `More options`
+holds site filter, country + anonymity tags and the same protocol/output/strictness
+choices.
 
 ## What it does
 
 1. Scrapes the 115 sources (58 HTTP, 26 SOCKS4, 31 SOCKS5).
 2. TCP-probes every candidate (0.7s timeout, 1500 at once) and drops closed
    ports.
-3. Validates what is left through judges (api.ipify.org, checkicanhazip.com,
+3. Validates what is left through judges (api.ipify.org, icanhazip.com,
    ifconfig.me, ...): two timing samples, rejects slow or inconsistent
    proxies, and requires the judge response to be an IP address.
 4. Optionally tags anonymity (httpbin.org) and country (ip-api.com).

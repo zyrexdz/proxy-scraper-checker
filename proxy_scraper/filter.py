@@ -41,8 +41,6 @@ DEFAULT_TARGETS: tuple[TargetSite, ...] = (
 )
 
 
-
-
 def targets_by_names(names: Iterable[str]) -> tuple[TargetSite, ...]:
     by_name = {s.name: s for s in DEFAULT_TARGETS}
     return tuple(by_name[n] for n in names if n in by_name)

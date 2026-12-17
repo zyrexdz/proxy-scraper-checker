@@ -31,29 +31,30 @@ def _body(
         expand=True,
         padding=(0, 1),
     )
-    table.add_column("ptr", width=1, no_wrap=True)
+    table.add_column("ptr", width=2, no_wrap=True)
     if multi:
-        table.add_column("mark", width=1, no_wrap=True)
+        table.add_column("mark", width=4, no_wrap=True)
     table.add_column("label", no_wrap=True)
-    table.add_column("detail", ratio=1, style=theme.MUTED)
+    table.add_column("detail", ratio=1)
 
     for index, choice in enumerate(choices):
         active = index == cursor
-        ptr = Text(">" if active else " ", style=theme.GREEN)
+        ptr = Text("> " if active else "  ", style=theme.GREEN if active else theme.MUTED)
         label = Text(choice.label, style=f"bold {theme.GREEN}" if active else theme.WHITE)
+        detail = Text(choice.detail, style=theme.MUTED)
         if multi:
-            checked = "x" if index in (selected or set()) else " "
-            table.add_row(ptr, Text(checked, style=theme.GREEN), label, choice.detail)
+            checked = index in (selected or set())
+            mark = Text("[x] " if checked else "[ ] ", style=theme.GREEN if checked else theme.MUTED)
+            table.add_row(ptr, mark, label, detail)
         else:
-            table.add_row(ptr, label, choice.detail)
+            table.add_row(ptr, label, detail)
     return table
 
 
 def _hint(multi: bool) -> str:
-    common = "up/down move   enter pick   esc back"
     if multi:
-        return "up/down move   space toggle   a all/none   enter confirm   esc back"
-    return common
+        return "up/down move   space tick/untick   a all/none   enter done   esc back"
+    return "up/down move   enter pick   esc back"
 
 
 def choose(
@@ -64,9 +65,10 @@ def choose(
     multi: bool = False,
     preselect: list[int] | None = None,
     hint: str = "",
-    fallback_prompt: str = "> choice",
+    fallback_prompt: str = "number",
     fallback_default: str = "1",
 ) -> list[int] | int | None:
+    """Show choices. Returns the picked index (or list), None if the user backed out."""
     if not choices:
         return [] if multi else None
 
@@ -74,8 +76,8 @@ def choose(
     if not reader.interactive or not getattr(console, "is_terminal", False):
         return _fallback(choices, multi=multi, prompt=fallback_prompt, default=fallback_default)
 
-    cursor = 0
     selected: set[int] = set(preselect or [])
+    cursor = min(selected) if selected else 0
 
     def frame() -> theme.Panel:
         return theme.menu_frame(
@@ -106,7 +108,7 @@ def choose(
                     return sorted(selected)
                 return cursor
             elif key in (keys.ESCAPE, "q"):
-                return [] if multi else None
+                return None
 
 
 def _fallback(
@@ -117,12 +119,14 @@ def _fallback(
     default: str,
 ) -> list[int] | int | None:
     for index, choice in enumerate(choices, 1):
-        suffix = f"  ({choice.detail})" if choice.detail else ""
+        suffix = f"  {choice.detail}" if choice.detail else ""
         print(f"  {index:>2}  {choice.label}{suffix}")
-    raw = Prompt.ask(prompt, default=default)
-    parts = [part.strip() for part in raw.split(",") if part.strip()]
+    raw = Prompt.ask(prompt, default=default).strip()
+    if raw.lower() in ("q", "back", "esc"):
+        return None
     picked: list[int] = []
-    for part in parts:
+    for part in raw.split(","):
+        part = part.strip()
         if not part.isdigit():
             continue
         index = int(part) - 1

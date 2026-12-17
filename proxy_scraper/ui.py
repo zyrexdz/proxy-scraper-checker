@@ -93,9 +93,7 @@ class SimpleProgress:
         elapsed = time.time() - self._start if self._start else 0.0
         if self._tty:
             sys.stderr.write("\r" + " " * self._last_len + "\r")
-        sys.stderr.write(
-            f"  {self.label} complete  {self._done:,}/{self.total:,} in {elapsed:.1f}s\n"
-        )
+        sys.stderr.write(f"  {self.label} complete  {self._done:,}/{self.total:,} in {elapsed:.1f}s\n")
         sys.stderr.flush()
         console.print(f"  [bold {self.color}]{summary}[/]")
 
@@ -239,9 +237,7 @@ class RichTUIDashboard:
         stats.add_row("hit rate", f"{hit:.1f}%")
         stats.add_row("progress", f"{pct:.1f}%")
         stats.add_row("elapsed", f"{elapsed:,.0f}s")
-        layout["right"].update(
-            Panel(stats, box=theme.ROUNDED, border_style=theme.BORDER, title="Stats")
-        )
+        layout["right"].update(Panel(stats, box=theme.ROUNDED, border_style=theme.BORDER, title="Stats"))
 
         events = []
         for kind, msg, ts in list(self._events)[-4:]:

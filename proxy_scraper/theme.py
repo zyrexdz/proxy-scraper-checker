@@ -100,7 +100,13 @@ def table(title: str, headers: list[str], rows: list[list[str]]) -> Table:
     return widget
 
 
-def provider_table(stats, *, selected: set[int] | None = None, cursor: int | None = None) -> Table:
+def provider_table(
+    stats,
+    *,
+    selected: set[int] | None = None,
+    cursor: int | None = None,
+    show_marks: bool = True,
+) -> Table:
     widget = Table(
         box=None,
         show_header=True,
@@ -109,8 +115,9 @@ def provider_table(stats, *, selected: set[int] | None = None, cursor: int | Non
         expand=True,
         padding=(0, 1),
     )
-    widget.add_column("", width=1, no_wrap=True)
-    widget.add_column("", width=1, no_wrap=True)
+    widget.add_column("", width=2, no_wrap=True)
+    if show_marks:
+        widget.add_column("", width=4, no_wrap=True)
     widget.add_column("Provider", no_wrap=True)
     widget.add_column("Src", justify="right", style=CYAN)
     widget.add_column("Protocols", style=MUTED)
@@ -118,9 +125,13 @@ def provider_table(stats, *, selected: set[int] | None = None, cursor: int | Non
 
     for index, stat in enumerate(stats):
         active = cursor is not None and index == cursor
-        pointer = Text(">" if active else " ", style=GREEN if active else MUTED)
-        mark = Text("x" if index in (selected or set()) else " ", style=GREEN)
+        pointer = Text("> " if active else "  ", style=GREEN if active else MUTED)
         name = Text(stat.name, style=f"bold {GREEN}" if active else WHITE)
         est = f"{stat.estimated:,}" if stat.estimated_known else "-"
-        widget.add_row(pointer, mark, name, str(len(stat.sources)), " ".join(stat.protocols), est)
+        cells: list[Text | str] = [pointer]
+        if show_marks:
+            ticked = index in (selected or set())
+            cells.append(Text("[x] " if ticked else "[ ] ", style=GREEN if ticked else MUTED))
+        cells += [name, str(len(stat.sources)), " ".join(stat.protocols), est]
+        widget.add_row(*cells)
     return widget

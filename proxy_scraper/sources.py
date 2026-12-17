@@ -363,8 +363,6 @@ def sources_for(protocols: Iterable[Protocol]) -> tuple[Source, ...]:
     return tuple(s for s in ALL_SOURCES if s.protocol in wanted)
 
 
-
-
 # Source health tracking.
 
 

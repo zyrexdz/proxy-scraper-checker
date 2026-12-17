@@ -51,6 +51,7 @@ PRESETS = {
     "catch-all": dict(timeout=15.0, max_latency_ms=12000.0, retries=3, concurrency=150),
 }
 
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the CLI parser.
 
@@ -120,6 +121,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     return parser
 
+
 def _resolve_command(args: argparse.Namespace) -> str:
     """Pick the pipeline mode from the parsed args."""
     if args.scrape and args.input_file is not None:
@@ -130,12 +132,14 @@ def _resolve_command(args: argparse.Namespace) -> str:
         return "check"
     return "run"
 
+
 _PRESET_KEYS = (
     ("timeout", "timeout"),
     ("max_latency", "max_latency_ms"),
     ("retries", "retries"),
     ("concurrency", "concurrency"),
 )
+
 
 def _apply_preset(args: argparse.Namespace, cfg: Config | None = None) -> dict:
     preset = PRESETS.get(args.preset) or PRESETS["balanced"]
@@ -150,17 +154,21 @@ def _apply_preset(args: argparse.Namespace, cfg: Config | None = None) -> dict:
             out[preset_key] = preset[preset_key]
     return out
 
+
 def _select_protocols(args: argparse.Namespace) -> list[Protocol]:
     raw = args.protocol or [p.value for p in ALL_PROTOCOLS]
     return [Protocol.parse(p) for p in raw]
 
+
 # Pipeline phases.
+
 
 def _scrape_status_line(total_sources: int, protocols) -> str:
     """Build the scrape-start status line with correct singular/plural."""
     proto_word = "protocol" if len(protocols) == 1 else "protocols"
     src_word = "source" if total_sources == 1 else "sources"
-    return f"Scraping {total_sources} {src_word} across {len(protocols)} {proto_word}."
+    return f"Downloading from {total_sources} {src_word} ({len(protocols)} {proto_word})"
+
 
 async def _do_scrape(
     protocols: list[Protocol],
@@ -201,10 +209,11 @@ async def _do_scrape(
 
     unique_total = sum(len(v) for v in out.values())
     progress.finish(
-        f"Scraped {unique_total:,} unique proxies from {total_sources} "
+        f"Got {unique_total:,} unique proxies from {total_sources} "
         f"{'source' if total_sources == 1 else 'sources'}"
     )
     return out
+
 
 async def _do_check(
     scraped: dict[Protocol, set[Proxy]],
@@ -224,14 +233,14 @@ async def _do_check(
     label = ", ".join(sorted(p.value for p in scraped))
     if preset_args.get("prefilter", True):
         total_in = len(flat)
-        pre = SimpleProgress("Prefiltering (TCP reachability)", total_in, color=CYAN)
+        pre = SimpleProgress("Checking which ports are open", total_in, color=CYAN)
         pre.start()
 
         def on_prefilter(done: int, _total: int, alive: int) -> None:
             pre.update(done, extra=f"{alive:,} reachable")
 
         scraped = await prefilter(scraped, concurrency=1500, timeout=0.7, progress_cb=on_prefilter)
-        pre.finish(f"Prefilter kept {sum(len(v) for v in scraped.values()):,} of {total_in:,} candidates")
+        pre.finish(f"{sum(len(v) for v in scraped.values()):,} of {total_in:,} proxies have an open port")
         flat = [(p, proto) for proto in sorted(scraped) for p in scraped[proto]]
         if not flat:
             return []
@@ -323,10 +332,13 @@ async def _do_check(
     dashboard.finish(total_working=len(filtered))
     return filtered
 
+
 def _ok_within_latency(results: list[CheckResult], max_latency_ms: float) -> list[CheckResult]:
     return [r for r in results if r.ok and r.latency_ms <= max_latency_ms]
 
+
 # File mode — validate a previously scraped file.
+
 
 def _parse_input_file(path: Path, types: list[Protocol]) -> dict[Protocol, set[Proxy]]:
     """Parse a proxy file, honouring a protocol prefix or scheme when present."""
@@ -354,11 +366,13 @@ def _parse_input_file(path: Path, types: list[Protocol]) -> dict[Protocol, set[P
         bucket = proto if proto is not None else types[0]
         out[bucket].update(parsed)
     if not matched_any:
-        console.print(f"[red]No proxies found in {path}.[/red]")
+        console.print(f"[red]No proxies in {path}.[/red]")
         return {}
     return {k: v for k, v in out.items() if v}
 
+
 # Command implementations.
+
 
 async def cmd_scrape(args: argparse.Namespace) -> int:
     cfg = Config.load(args.config)
@@ -372,7 +386,7 @@ async def cmd_scrape(args: argparse.Namespace) -> int:
     )
     total = sum(len(v) for v in out.values())
     if total == 0:
-        console.print("[red]No proxies scraped. Exiting.[/red]")
+        console.print("[red]Nothing was scraped, stopping.[/red]")
         return 1
     formats, out_dir = _output_settings(args, cfg)
     written = write_all(
@@ -384,6 +398,7 @@ async def cmd_scrape(args: argparse.Namespace) -> int:
     if written:
         console.print(f"  [bold {GREEN}]Saved:[/] " + ", ".join(str(p) for p in written))
     return 0
+
 
 async def cmd_check(args: argparse.Namespace) -> int:
     if not args.input_file or not args.input_file.exists():
@@ -409,6 +424,7 @@ async def cmd_check(args: argparse.Namespace) -> int:
     _print_summary(results, written)
     return 0
 
+
 async def cmd_run(args: argparse.Namespace) -> int:
     cfg = Config.load(args.config)
     protocols = _select_protocols(args)
@@ -423,7 +439,7 @@ async def cmd_run(args: argparse.Namespace) -> int:
     )
     total = sum(len(v) for v in scraped.values())
     if total == 0:
-        console.print("[red]No proxies scraped. Exiting.[/red]")
+        console.print("[red]Nothing was scraped, stopping.[/red]")
         return 1
 
     scrape_summary = summary_table(
@@ -447,28 +463,33 @@ async def cmd_run(args: argparse.Namespace) -> int:
     _print_summary(results, written)
     return 0
 
+
 def _providers_from(args: argparse.Namespace, cfg: Config) -> list[str] | None:
     raw = getattr(args, "providers", None)
-    selected = parse_provider_list(raw)
+    if isinstance(raw, list):
+        selected: list[str] | None = [str(item) for item in raw] or None
+    else:
+        selected = parse_provider_list(raw)
     if selected is None and cfg.sources.providers:
         selected = list(cfg.sources.providers)
     if selected:
         bad = unknown_providers(selected)
         if bad:
-            console.print(f"[yellow]Unknown provider(s): {', '.join(bad)}[/yellow]")
+            console.print(f"[yellow]I don't know these providers: {', '.join(bad)}[/yellow]")
     return selected
+
 
 def print_providers(protocols: list[Protocol] | None = None, selected: list[str] | None = None) -> int:
     from . import theme
 
     stats = provider_stats(protocols=list(protocols) if protocols else None)
     if not stats:
-        console.print("[yellow]No providers available for that protocol selection.[/yellow]")
+        console.print("[yellow]No providers for that protocol choice.[/yellow]")
         return 1
     if selected:
         bad = unknown_providers(selected)
         if bad:
-            console.print(f"[yellow]Unknown provider(s): {', '.join(bad)}[/yellow]")
+            console.print(f"[yellow]I don't know these providers: {', '.join(bad)}[/yellow]")
     wanted = {n.lower() for n in selected} if selected else None
     chosen = {i for i, stat in enumerate(stats) if wanted and stat.name.lower() in wanted} if wanted else None
     console.print(theme.provider_table(stats, selected=chosen))
@@ -481,6 +502,7 @@ def print_providers(protocols: list[Protocol] | None = None, selected: list[str]
     )
     return 0
 
+
 async def _maybe_enrich(
     results: list[CheckResult], cfg: Config, args: argparse.Namespace
 ) -> list[CheckResult]:
@@ -491,10 +513,12 @@ async def _maybe_enrich(
         return results
     return await enrich_results(results, anonymity=anonymity, geo=geo)
 
+
 def _output_settings(args: argparse.Namespace, cfg: Config) -> tuple[list[str], Path]:
     formats = args.output_format or cfg.output.formats or ["txt"]
     out_dir = args.out_dir if args.out_dir is not None else Path(cfg.output.out_dir)
     return formats, out_dir
+
 
 def _filter_settings(args: argparse.Namespace, cfg: Config) -> list[str] | None:
     wizard_targets = getattr(args, "filter_targets", None)
@@ -504,6 +528,7 @@ def _filter_settings(args: argparse.Namespace, cfg: Config) -> list[str] | None:
         return list(cfg.filter.targets)
     return None
 
+
 async def _apply_target_filter(
     results: list[CheckResult], target_names: list[str], *, timeout: float
 ) -> list[CheckResult]:
@@ -511,7 +536,7 @@ async def _apply_target_filter(
     if not sites:
         return results
     site_word = "site" if len(sites) == 1 else "sites"
-    console.print(f"  [bold]Filtering against {len(sites)} target {site_word}.[/bold]")
+    console.print(f"  [bold]Testing against {len(sites)} {site_word}.[/bold]")
     pool = [(r.proxy, r.protocol) for r in results if r.ok]
     total = len(pool) * len(sites)
 
@@ -530,6 +555,7 @@ async def _apply_target_filter(
 
     return [r for r in results if not r.ok or (r.proxy, r.protocol) in passing]
 
+
 def _print_summary(results: list[CheckResult], written: list[Path]) -> None:
     ok = [r for r in results if r.ok]
     console.print()
@@ -543,9 +569,11 @@ def _print_summary(results: list[CheckResult], written: list[Path]) -> None:
     if written:
         console.print(f"\n  [bold {GREEN}]Saved:[/] " + ", ".join(str(p) for p in written))
     if not ok:
-        console.print("[yellow]No working proxies found.[/yellow]")
+        console.print("[yellow]No working proxies.[/yellow]")
+
 
 # Entry point.
+
 
 def main(argv: Sequence[str] | None = None) -> int:
     raise_fd_limit_windows()
@@ -572,7 +600,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         plan = run_wizard(console, default_out_dir=args.out_dir)
         if plan.get("__quit__"):
-            console.print(f"[{MUTED}]Goodbye.[/{MUTED}]")
+            console.print(f"[{MUTED}]Bye.[/{MUTED}]")
             return 0
         # Overlay wizard choices onto the parsed args.
         args = wizard_to_namespace(plan)
@@ -596,6 +624,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         console.print("\n[red]Interrupted by user.[/red]")
         return 130
     return rc
+
 
 if __name__ == "__main__":  # pragma: no cover
     sys.exit(main())

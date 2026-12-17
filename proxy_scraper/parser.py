@@ -203,5 +203,3 @@ def parse(text: str, *, expected: Protocol | None = None) -> set[Proxy]:
             return set(items)
 
     return set(_from_text(text))
-
-
