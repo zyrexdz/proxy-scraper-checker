@@ -3,6 +3,20 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.4.0] - 2026-12-18
+
+### Added
+- 21 new sources, all checked live and returning proxies: proxy-list.download
+  (4), proxylist-to (3), Anonym0usWork1221 (3), B4RC0DE-TM (3), rdavydov (3),
+  TuanMinPay (3), themiralay (1), clarketm combined (1). The catalog now has
+  136 sources (67 HTTP, 32 SOCKS4, 37 SOCKS5) from 50 providers, all alive.
+
+### Changed
+- README rewritten in plain English for newcomers: what it does, easy start,
+  where files go, providers, presets, how the test works.
+- Em and en dashes removed everywhere; plain hyphens only.
+- CLI Ctrl-C message is now "Stopped."
+
 ## [3.3.0] - 2026-12-18
 
 ### Added
@@ -130,14 +144,14 @@ All notable changes to this project are documented here. The format follows
 - `Python 3.9` compatibility restored: removed `slots=True` from dataclasses.
 - Tests: 79 (was 61), including real local HTTP proxy regression tests.
 
-## [3.0.0] — 2026-XX-XX
+## [3.0.0] - 2026-XX-XX
 
 
 ### Changed
 - **Complete rewrite**. The codebase is now a properly modular Python package
   under ``proxy_scraper/`` with type hints throughout.
 - **Pure asyncio I/O.** The checker and scraper now use ``aiohttp`` instead of
-  thread pools; throughput improves 2–5× on the same hardware.
+  thread pools; throughput improves 2-5× on the same hardware.
 - **2-sample latency with variance rejection.** Each proxy is sampled twice;
   if the slower sample is more than 2.5× the faster, the proxy is rejected
   as flaky.
@@ -155,20 +169,20 @@ All notable changes to this project are documented here. The format follows
 - **Configuration file** (``config.toml``) and environment-variable overrides
   (prefix ``ZPS_``).
 - **Tests** with ``pytest`` (parser, sources, output, checker orchestration).
-- **CI workflow** running tests on Python 3.9–3.12 + ruff + mypy.
+- **CI workflow** running tests on Python 3.9-3.12 + ruff + mypy.
 
 ### Removed
 - Multiprocess + thread hybrid (replaced by asyncio + semaphore).
 - ``sources.py`` global dict (replaced by typed ``Source`` dataclass catalog).
 
-## [2.0.0] — 2025
+## [2.0.0] - 2025
 
 - Multiprocess checker with custom timeouts and ping limits.
 - 235 public-API sources.
 - Optional target-site ban filter (Discord, Steam, Cloudflare, etc.).
 - Rich TUI dashboard.
 
-## [1.0.0] — 2024
+## [1.0.0] - 2024
 
 - Initial release: HTTP / SOCKS4 / SOCKS5 scraping from a small source list,
   sequential checking, plain text output.

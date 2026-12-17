@@ -48,7 +48,7 @@ def test_simple_progress_line_per_update_when_not_tty(capsys: pytest.CaptureFixt
         _t.sleep(0.25)  # exceed the 0.2s throttle
     p.finish("done")
     out = capsys.readouterr().err
-    # Each update is on its own line — no \r overwriting.
+    # Each update is on its own line - no \r overwriting.
     assert out.count("\n") >= 5
     assert "  0.0%  0/5" in out
     assert "100.0%  5/5" in out
@@ -102,7 +102,7 @@ def test_summary_table_markup_balanced() -> None:
     """Regression: rows in summary_table must keep Rich markup balanced.
 
     Tags that include style arguments (``[bold #00e5a8]``) must be closed
-    with ``[/]``, NOT with ``[/bold]`` — those are mismatched and Rich
+    with ``[/]``, NOT with ``[/bold]`` - those are mismatched and Rich
     raises ``MarkupError`` while measuring column widths.
     """
     from proxy_scraper.anonymity import Anonymity

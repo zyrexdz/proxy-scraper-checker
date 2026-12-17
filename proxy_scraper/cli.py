@@ -6,7 +6,7 @@ Two workflows are supported:
       disk (no validation). Useful as a fast first pass.
     - ``check``: validate a previously scraped file (or any file of proxy
       addresses in ``ip:port`` format) and write the working subset.
-    - ``run``:   full pipeline — scrape + validate (default).
+    - ``run``:   full pipeline - scrape + validate (default).
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ from .ui import (
 )
 from .utils import raise_fd_limit_windows, run_async
 
-# Quality presets — exposed as CLI choices for ``--preset``.
+# Quality presets - exposed as CLI choices for ``--preset``.
 
 PRESETS = {
     "ultimate": dict(timeout=3.0, max_latency_ms=1500.0, retries=1, concurrency=400),
@@ -344,7 +344,7 @@ def _ok_within_latency(results: list[CheckResult], max_latency_ms: float) -> lis
     return [r for r in results if r.ok and r.latency_ms <= max_latency_ms]
 
 
-# File mode — validate a previously scraped file.
+# File mode - validate a previously scraped file.
 
 
 def _parse_input_file(path: Path, types: list[Protocol]) -> dict[Protocol, set[Proxy]]:
@@ -639,7 +639,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             rc = run_async(cmd_run(args))
     except KeyboardInterrupt:
-        console.print("\n[red]Interrupted by user.[/red]")
+        console.print("\n[red]Stopped.[/red]")
         return 130
     return rc
 

@@ -66,7 +66,7 @@ def _parse_toml_minimal(text: str) -> dict[str, Any]:
     """Parse a tiny subset of TOML: tables, scalar values, list literals.
 
     This deliberately does not support nested tables, dotted keys, multi-line
-    strings, or escape sequences — none of those are needed for our config.
+    strings, or escape sequences - none of those are needed for our config.
     """
     root: dict[str, Any] = {}
     table: dict[str, Any] = root
@@ -200,7 +200,7 @@ class Config:
         if "types" in data:
             cfg.types = list(data["types"])
 
-        # Env-var overrides — ZPS_<SECTION>_<KEY>.
+        # Env-var overrides - ZPS_<SECTION>_<KEY>.
         for section in ("scraper", "checker", "output", "filter", "enrichment", "sources"):
             obj = getattr(cfg, section)
             prefix = f"ZPS_{section.upper()}_"

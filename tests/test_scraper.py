@@ -1,6 +1,6 @@
 """Smoke tests for the async checker.
 
-We don't actually hit the network in tests — that would be flaky. Instead we
+We don't actually hit the network in tests - that would be flaky. Instead we
 monkey-patch the underlying sample function and verify the orchestration
 correctly handles:
     - all proxies failing
@@ -65,7 +65,7 @@ async def test_check_all_passes_clean_proxy(fake_judge) -> None:
 
 
 async def test_check_all_rejects_flaky_proxy(fake_judge) -> None:
-    # 50ms, then 5000ms — variance is 100x, well above LATENCY_VARIANCE_MULTIPLIER.
+    # 50ms, then 5000ms - variance is 100x, well above LATENCY_VARIANCE_MULTIPLIER.
     fake_judge["values"] = {
         "1.2.3.4:80": [50.0, 5000.0],
     }

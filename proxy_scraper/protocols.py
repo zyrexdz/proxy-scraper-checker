@@ -1,8 +1,8 @@
 """Protocol constants and parsing.
 
 A "protocol" identifies the wire-level scheme a proxy speaks: http(s), socks4,
-or socks5. The scraper is protocol-agnostic at the URL level — sources are
-tagged with a protocol bucket so the checker can route the right scheme — but
+or socks5. The scraper is protocol-agnostic at the URL level - sources are
+tagged with a protocol bucket so the checker can route the right scheme - but
 in practice most public lists mix HTTP and HTTPS together under the http bucket.
 """
 

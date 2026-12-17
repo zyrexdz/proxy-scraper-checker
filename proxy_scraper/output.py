@@ -6,7 +6,7 @@ has trade-offs:
     - txt        compact, human-readable, what every existing tool consumes
     - txt-url    same line count, but `protocol://user:pass@ip:port` is what
                  modern HTTP clients expect (curl --proxy, requests, mitmproxy)
-    - json       metadata per proxy — best for piping into other tools and
+    - json       metadata per proxy - best for piping into other tools and
                  for post-run analysis
     - csv        spreadsheet-friendly, easy to filter by country/anonymity
 """
@@ -121,7 +121,7 @@ def _addr_line(p: Proxy) -> str:
     return f"{p.ip}:{p.port}"
 
 
-# Format registry — used by the CLI to map user-friendly names to writers.
+# Format registry - used by the CLI to map user-friendly names to writers.
 WRITERS = {
     "txt": write_txt,
     "txt-url": write_txt_url,
