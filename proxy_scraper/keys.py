@@ -87,10 +87,11 @@ class KeyReader:
         return self._read_posix()
 
     def _read_windows(self) -> str | None:
+        getwch = self._msvcrt.getwch
         while True:
-            ch = self._msvcrt.getwch()
+            ch = getwch()
             if ch in ("\x00", "\xe0"):
-                code = self._msvcrt.getwch()
+                code = getwch()
                 mapped = _WINDOWS_KEY_MAP.get(code)
                 if mapped:
                     return mapped
