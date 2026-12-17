@@ -93,3 +93,14 @@ def test_minimal_toml_parser_list() -> None:
 
     data = _parse_toml_minimal('output_formats = ["txt", "json"]')
     assert data["output_formats"] == ["txt", "json"]
+
+
+def test_health_stale_expires_after_ttl() -> None:
+    import time
+
+    h = SourceHealth(key="k")
+    for _ in range(5):
+        h.record_failure()
+    assert h.is_stale
+    h.last_failure_ts = time.time() - SourceHealth.STALE_TTL_SECONDS - 1
+    assert not h.is_stale

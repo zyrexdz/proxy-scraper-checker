@@ -1,37 +1,19 @@
-"""Anonymity classification.
-
-A proxy's anonymity level describes how much information it leaks about
-the originating client:
-
-    - transparent: the proxy forwards identifying headers (``X-Forwarded-For``,
-      ``Via``, ``X-Real-IP``) containing the real client IP. Useless for
-      privacy.
-    - anonymous: the proxy strips the real client IP but advertises itself
-      as a proxy (e.g., via ``Via`` or ``Proxy-Connection`` headers).
-    - elite: the proxy strips the real client IP AND adds no proxy-revealing
-      headers. Indistinguishable from a direct connection at the HTTP layer.
-
-We classify by hitting ``httpbin.org/headers`` through the proxy and inspecting
-the headers it returns. A direct baseline hit tells us our real client IP,
-which we then search for in the proxied response.
-"""
-
 from __future__ import annotations
 
 import asyncio
 from enum import Enum
 
 import aiohttp
-from aiohttp_socks import ProxyConnector
 
 from .parser import Proxy
 from .protocols import Protocol
 from .utils import proxy_url
 
-_HEADER_PROBE_URL = "http://httpbin.org/headers"
+_HEADER_PROBE_URLS = (
+    "http://httpbin.org/headers",
+    "https://httpbingo.org/headers",
+)
 
-# Headers that, when present in the proxied response, indicate that the
-# proxy is forwarding or revealing the original client.
 _LEAKING_HEADERS = (
     "x-forwarded-for",
     "x-real-ip",
@@ -42,8 +24,6 @@ _LEAKING_HEADERS = (
     "cf-connecting-ip",
 )
 
-# Headers that, when present, indicate the proxy is announcing itself
-# (without leaking the client).
 _PROXY_REVEALING_HEADERS = (
     "via",
     "proxy-connection",
@@ -54,8 +34,6 @@ _PROXY_REVEALING_HEADERS = (
 
 
 class Anonymity(str, Enum):
-    """Proxy anonymity tier."""
-
     UNKNOWN = "unknown"
     TRANSPARENT = "transparent"
     ANONYMOUS = "anonymous"
@@ -63,7 +41,6 @@ class Anonymity(str, Enum):
 
     @property
     def rank(self) -> int:
-        """Higher is better. Useful for sorting and filtering."""
         return {
             Anonymity.UNKNOWN: 0,
             Anonymity.TRANSPARENT: 1,
@@ -72,64 +49,72 @@ class Anonymity(str, Enum):
         }[self]
 
 
+_own_ip_cache: str | None = None
+
+
 async def _direct_own_ip() -> str:
-    """Return our real outbound IP. Best-effort; empty on failure."""
+    global _own_ip_cache
+    if _own_ip_cache is not None:
+        return _own_ip_cache
     try:
-        async with aiohttp.ClientSession() as session, session.get(
-            "http://api.ipify.org", timeout=aiohttp.ClientTimeout(total=5)
-        ) as resp:
+        async with (
+            aiohttp.ClientSession() as session,
+            session.get("http://api.ipify.org", timeout=aiohttp.ClientTimeout(total=5)) as resp,
+        ):
             if resp.status == 200:
-                return (await resp.text()).strip()
-    except (aiohttp.ClientError, asyncio.TimeoutError, Exception):
+                _own_ip_cache = (await resp.text()).strip()
+                return _own_ip_cache
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
         pass
     return ""
 
 
 async def _headers_via_proxy(proxy: Proxy, protocol: Protocol) -> dict[str, str] | None:
-    try:
-        connector: aiohttp.BaseConnector
-        if protocol == Protocol.HTTP:
-            from aiohttp import TCPConnector
+    request_kwargs: dict = {}
+    connector = None
+    if protocol == Protocol.HTTP:
+        request_kwargs["proxy"] = proxy_url(proxy, protocol)
+    else:
+        from aiohttp_socks import ProxyConnector
 
-            connector = TCPConnector()
-        else:
-            connector = ProxyConnector.from_url(proxy_url(proxy, protocol))
-        async with aiohttp.ClientSession(connector=connector) as session, session.get(
-            _HEADER_PROBE_URL,
-            timeout=aiohttp.ClientTimeout(total=8.0, connect=4.0),
-            allow_redirects=False,
-        ) as resp:
-            if resp.status != 200:
-                return None
-            data = await resp.json()
-            return {k.lower(): str(v) for k, v in (data.get("headers") or {}).items()}
-    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError, Exception):
-        return None
+        connector = ProxyConnector.from_url(proxy_url(proxy, protocol))
+    for probe_url in _HEADER_PROBE_URLS:
+        try:
+            async with (
+                aiohttp.ClientSession(connector=connector) as session,
+                session.get(
+                    probe_url,
+                    timeout=aiohttp.ClientTimeout(total=8.0, connect=4.0),
+                    allow_redirects=False,
+                    **request_kwargs,
+                ) as resp,
+            ):
+                if resp.status != 200:
+                    continue
+                data = await resp.json()
+                raw = data.get("headers") or {}
+                return {k.lower(): (str(v[-1]) if isinstance(v, list) else str(v)) for k, v in raw.items()}
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
+            continue
+    return None
 
 
 async def classify_anonymity(proxy: Proxy, protocol: Protocol) -> Anonymity:
-    """Return the anonymity tier of the given proxy."""
     headers = await _headers_via_proxy(proxy, protocol)
     if not headers:
         return Anonymity.UNKNOWN
 
-    # 1. Does the proxy forward our real IP?
     own_ip = await _direct_own_ip()
     if own_ip:
         for h in _LEAKING_HEADERS:
-            value = headers.get(h, "")
-            if own_ip in value:
+            if own_ip in headers.get(h, ""):
                 return Anonymity.TRANSPARENT
 
-    # 2. Does the proxy forward *any* X-Forwarded-For (even with an unrelated IP)?
-    # Treat that as transparent too — most anonymity-sensitive use cases reject
-    # the entire X-Forwarded-For family.
-    for h in _LEAKING_HEADERS:
-        if h in headers:
-            return Anonymity.TRANSPARENT
-
-    # 3. Does the proxy announce itself via Via/Proxy-Connection/etc?
     for h in _PROXY_REVEALING_HEADERS:
+        if h in headers:
+            return Anonymity.ANONYMOUS
+
+    for h in _LEAKING_HEADERS:
         if h in headers:
             return Anonymity.ANONYMOUS
 

@@ -29,7 +29,7 @@ class Protocol(str, Enum):
         return {
             Protocol.HTTP: "http",  # covers both http:// and https://
             Protocol.SOCKS4: "socks4",
-            Protocol.SOCKS5: "socks5h",  # 'h' = resolve hostnames remotely
+            Protocol.SOCKS5: "socks5",
         }[self]
 
     @property

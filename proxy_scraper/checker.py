@@ -1,15 +1,3 @@
-"""Async proxy validator.
-
-Each proxy is checked against a rotating pool of "judge" endpoints that
-return the caller's IP. We sample latency twice, take the minimum, and reject
-proxies whose variance is too high (the second sample taking 2x+ the first is
-a strong signal of a flaky tunnel).
-
-We also opportunistically tag each working proxy with:
-    - anonymity level (transparent / anonymous / elite) via httpbin.org/headers
-    - country code via ip-api.com (batched, only for the working set)
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -27,33 +15,21 @@ from .parser import Proxy
 from .protocols import Protocol
 from .utils import proxy_url
 
-# ---------------------------------------------------------------------------
-# Judge endpoints — small endpoints that return the caller's IP. Keep this
-# list short: every additional judge is another DNS+TLS+connection cost on
-# cold start. Three is the sweet spot.
-# ---------------------------------------------------------------------------
-
-JUDGES: tuple[tuple[str, str], ...] = (
-    # (url, expected substring in response body — used to confirm it's a real echo)
-    ("http://api.ipify.org", ""),
-    ("http://checkip.amazonaws.com", ""),
-    ("http://ifconfig.me/ip", ""),
-    ("https://api.ipify.org", ""),
-    ("https://ifconfig.io/ip", ""),
+JUDGES: tuple[str, ...] = (
+    "http://api.ipify.org",
+    "http://checkip.amazonaws.com",
+    "http://ifconfig.me/ip",
+    "https://api.ipify.org",
+    "https://ifconfig.io/ip",
 )
 
-# How many of those judges we sample per proxy check (max 3 keeps it fast).
 SAMPLES_PER_CHECK: int = 2
 
-# Variance threshold: if the slower sample takes > this multiple of the
-# faster one, the proxy is rejected as "flaky".
 LATENCY_VARIANCE_MULTIPLIER: float = 2.5
 
 
-@dataclass(slots=True)
+@dataclass
 class CheckResult:
-    """Outcome of validating a single proxy."""
-
     proxy: Proxy
     protocol: Protocol
     latency_ms: float = 0.0
@@ -76,17 +52,19 @@ class CheckResult:
         }
 
 
-def _connector_for(protocol: Protocol, proxy: Proxy) -> aiohttp.BaseConnector:
-    """Build an aiohttp connector that routes through the given proxy."""
-    url = proxy_url(proxy, protocol)
+def _connector_for(protocol: Protocol, proxy: Proxy) -> aiohttp.BaseConnector | None:
     if protocol == Protocol.HTTP:
-        # Plain HTTP/HTTPS proxy.
-        from aiohttp import TCPConnector
-
-        return TCPConnector()
+        return None
     if protocol in (Protocol.SOCKS4, Protocol.SOCKS5):
-        return ProxyConnector.from_url(url)
+        return ProxyConnector.from_url(proxy_url(proxy, protocol))
     raise ValueError(f"unsupported protocol: {protocol}")
+
+
+def _session_for(proxy: Proxy, protocol: Protocol) -> aiohttp.ClientSession:
+    connector = _connector_for(protocol, proxy)
+    if connector is None:
+        return aiohttp.ClientSession()
+    return aiohttp.ClientSession(connector=connector)
 
 
 async def _sample_judge(
@@ -95,19 +73,20 @@ async def _sample_judge(
     judge_url: str,
     *,
     timeout: float,
+    session: aiohttp.ClientSession | None = None,
 ) -> float:
-    """Make a single GET through the proxy and return the elapsed time.
-
-    Returns ``float("inf")`` on any failure (timeout, connection error,
-    non-2xx, empty body).
-    """
     start = time.perf_counter()
+    own_session = session is None
+    active_session: aiohttp.ClientSession = session if session is not None else _session_for(proxy, protocol)
+    request_kwargs: dict = {}
+    if protocol == Protocol.HTTP:
+        request_kwargs["proxy"] = proxy_url(proxy, protocol)
     try:
-        connector = _connector_for(protocol, proxy)
-        async with aiohttp.ClientSession(connector=connector) as session, session.get(
+        async with active_session.get(
             judge_url,
             timeout=aiohttp.ClientTimeout(total=timeout, connect=min(3.0, timeout)),
             allow_redirects=False,
+            **request_kwargs,
         ) as resp:
             if resp.status != 200:
                 return float("inf")
@@ -115,7 +94,8 @@ async def _sample_judge(
     except (asyncio.TimeoutError, aiohttp.ClientError, OSError, ValueError):
         return float("inf")
     finally:
-        pass
+        if own_session:
+            await active_session.close()
     return (time.perf_counter() - start) * 1000.0
 
 
@@ -125,30 +105,28 @@ async def _check_proxy(
     *,
     timeout: float,
     retries: int,
+    judge_offset: int = 0,
 ) -> CheckResult:
-    """Validate a proxy and return the result.
-
-    Strategy: pick ``SAMPLES_PER_CHECK`` distinct judge URLs (rotated per
-    proxy so the load on each judge is even), sample each one once, and
-    accept the proxy if at least one sample succeeds under the timeout.
-    """
     samples: list[float] = []
-    judges = JUDGES[:SAMPLES_PER_CHECK]
-    for attempt in range(max(1, retries)):
-        judge_url, _ = judges[attempt % len(judges)]
-        elapsed = await _sample_judge(proxy, protocol, judge_url, timeout=timeout)
-        if elapsed != float("inf"):
-            samples.append(elapsed)
-            if len(samples) >= SAMPLES_PER_CHECK:
-                break
+    attempts = max(SAMPLES_PER_CHECK, retries)
+    session = _session_for(proxy, protocol)
+    try:
+        for attempt in range(attempts):
+            judge_url = JUDGES[(judge_offset + attempt) % len(JUDGES)]
+            elapsed = await _sample_judge(proxy, protocol, judge_url, timeout=timeout, session=session)
+            if elapsed != float("inf"):
+                samples.append(elapsed)
+                if len(samples) >= SAMPLES_PER_CHECK:
+                    break
+    finally:
+        await session.close()
 
     if not samples:
         return CheckResult(proxy=proxy, protocol=protocol, ok=False)
 
     best = min(samples)
     worst = max(samples)
-    if worst > best * LATENCY_VARIANCE_MULTIPLIER and len(samples) > 1:
-        # The proxy is too inconsistent — likely a tunnel through a slow hop.
+    if len(samples) > 1 and worst > best * LATENCY_VARIANCE_MULTIPLIER:
         return CheckResult(proxy=proxy, protocol=protocol, ok=False, samples_ms=tuple(samples))
 
     return CheckResult(
@@ -168,11 +146,6 @@ async def check_all(
     retries: int = 2,
     progress_cb: Callable[[int, int], None] | None = None,
 ) -> list[CheckResult]:
-    """Validate every proxy in the input mapping.
-
-    Returns a flat list of ``CheckResult`` for both passing and failing
-    proxies. Callers should filter on ``.ok``.
-    """
     work: list[tuple[Proxy, Protocol]] = []
     for proto, items in proxies.items():
         for p in items:
@@ -180,25 +153,40 @@ async def check_all(
     if not work:
         return []
 
-    sem = asyncio.Semaphore(concurrency)
-    completed = 0
     total = len(work)
     results: list[CheckResult] = []
     lock = asyncio.Lock()
+    completed = 0
 
-    async def run(proxy: Proxy, protocol: Protocol) -> CheckResult:
+    async def worker(index: int, queue: asyncio.Queue) -> None:
         nonlocal completed
-        async with sem:
-            res = await _check_proxy(proxy, protocol, timeout=timeout, retries=retries)
-        async with lock:
-            completed += 1
-            if progress_cb is not None:
-                progress_cb(completed, total)
-        return res
+        while True:
+            try:
+                proxy, protocol = queue.get_nowait()
+            except asyncio.QueueEmpty:
+                return
+            res = await _check_proxy(
+                proxy,
+                protocol,
+                timeout=timeout,
+                retries=retries,
+                judge_offset=index,
+            )
+            async with lock:
+                results.append(res)
+                completed += 1
+                if progress_cb is not None:
+                    progress_cb(completed, total)
+            queue.task_done()
 
-    tasks = [asyncio.create_task(run(p, proto)) for p, proto in work]
-    results = await asyncio.gather(*tasks, return_exceptions=False)
-    return list(results)
+    queue: asyncio.Queue = asyncio.Queue()
+    for item in work:
+        queue.put_nowait(item)
+
+    worker_count = max(1, min(concurrency, total))
+    tasks = [asyncio.create_task(worker(i, queue)) for i in range(worker_count)]
+    await asyncio.gather(*tasks)
+    return results
 
 
 async def enrich_results(
@@ -206,13 +194,8 @@ async def enrich_results(
     *,
     anonymity: bool = True,
     geo: bool = True,
-    geo_concurrency: int = 50,
+    geo_concurrency: int = 4,
 ) -> list[CheckResult]:
-    """Add anonymity and country metadata to working proxies.
-
-    Both passes only touch the working subset — anonymity costs one extra
-    request per proxy, and geo costs a batched ip-api call.
-    """
     working = [r for r in results if r.ok]
     if not working:
         return list(results)

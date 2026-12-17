@@ -1,18 +1,3 @@
-"""Target-site ban filter.
-
-Once a proxy passes the latency/judge check, it can still be useless if the
-proxy's IP is banned on the site you actually want to reach (Cloudflare 403,
-Discord rate-limit, Steam region lock, etc.). This module tests each working
-proxy against an opt-in list of high-value services and drops the ones that
-fail.
-
-The check is intentionally simple — a HEAD/GET against the site root, looking
-for status codes that suggest a block (403, 429, 503, 5xx-with-block-page).
-For ambiguous cases (e.g., Cloudflare's JS challenge that returns 403 but is
-followed by a 200), we accept the proxy; perfect filtering is not the goal
-here, only removing clearly-bad ones.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -21,17 +6,14 @@ from dataclasses import dataclass
 from typing import Callable
 
 import aiohttp
-from aiohttp_socks import ProxyConnector
 
 from .parser import Proxy
 from .protocols import Protocol
 from .utils import proxy_url
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class TargetSite:
-    """A service to test working proxies against."""
-
     name: str
     url: str
     block_codes: frozenset[int] = frozenset({403, 429})
@@ -40,7 +22,6 @@ class TargetSite:
         return code in self.block_codes or code >= 500
 
 
-# Curated set of sites that heavy proxy users actually care about.
 DEFAULT_TARGETS: tuple[TargetSite, ...] = (
     TargetSite("Cloudflare", "https://cloudflare.com/"),
     TargetSite("Discord", "https://discord.com/"),
@@ -65,34 +46,38 @@ def all_targets() -> tuple[TargetSite, ...]:
 
 
 def targets_by_names(names: Iterable[str]) -> tuple[TargetSite, ...]:
-    """Resolve a list of user-provided names against the default catalog."""
     by_name = {s.name: s for s in DEFAULT_TARGETS}
     return tuple(by_name[n] for n in names if n in by_name)
 
 
 async def _test_one(
-    proxy_url_str: str,
+    proxy: Proxy,
+    protocol: Protocol,
     site: TargetSite,
     *,
     timeout: float,
 ) -> bool:
-    """Return True if the proxy can reach ``site`` without being blocked."""
-    try:
-        connector: aiohttp.BaseConnector
-        if proxy_url_str.startswith(("socks4://", "socks5://", "socks5h://")):
-            connector = ProxyConnector.from_url(proxy_url_str)
-        else:
-            from aiohttp import TCPConnector
+    request_kwargs: dict = {}
+    connector = None
+    if protocol == Protocol.HTTP:
+        request_kwargs["proxy"] = proxy_url(proxy, protocol)
+    elif protocol in (Protocol.SOCKS4, Protocol.SOCKS5):
+        from aiohttp_socks import ProxyConnector
 
-            connector = TCPConnector()
-        async with aiohttp.ClientSession(connector=connector) as session, session.get(
-            site.url,
-            timeout=aiohttp.ClientTimeout(total=timeout, connect=min(4.0, timeout)),
-            allow_redirects=True,
-            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
-        ) as resp:
+        connector = ProxyConnector.from_url(proxy_url(proxy, protocol))
+    try:
+        async with (
+            aiohttp.ClientSession(connector=connector) as session,
+            session.get(
+                site.url,
+                timeout=aiohttp.ClientTimeout(total=timeout, connect=min(4.0, timeout)),
+                allow_redirects=True,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+                **request_kwargs,
+            ) as resp,
+        ):
             return not site.is_blocked(resp.status)
-    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, Exception):
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
         return False
 
 
@@ -104,37 +89,34 @@ async def filter_targets(
     timeout: float = 8.0,
     progress_cb: Callable[[int, int], None] | None = None,
 ) -> set[tuple[Proxy, Protocol]]:
-    """Run each (proxy, protocol, site) triple in parallel and keep only the proxies that pass every site.
-
-    Returns a set of ``(proxy, protocol)`` tuples. A proxy is rejected if it
-    fails ANY site (intersection logic — "works everywhere we tested").
-    """
     if not proxies or not sites:
         return set(proxies)
 
-    total = len(proxies) * len(sites)
-    sem = asyncio.Semaphore(concurrency)
+    work = [(proxy, proto, site) for (proxy, proto) in proxies for site in sites]
+    total = len(work)
     completed = 0
     fail: set[tuple[Proxy, Protocol]] = set()
     lock = asyncio.Lock()
+    queue: asyncio.Queue = asyncio.Queue()
+    for item in work:
+        queue.put_nowait(item)
 
-    async def run(proxy: Proxy, protocol: Protocol, site: TargetSite) -> None:
+    async def worker() -> None:
         nonlocal completed
-        async with sem:
-            url = proxy_url(proxy, protocol)
-            ok = await _test_one(url, site, timeout=timeout)
-        async with lock:
-            completed += 1
-            if not ok:
-                fail.add((proxy, protocol))
-            if progress_cb is not None:
-                progress_cb(completed, total)
+        while True:
+            try:
+                proxy, protocol, site = queue.get_nowait()
+            except asyncio.QueueEmpty:
+                return
+            ok = await _test_one(proxy, protocol, site, timeout=timeout)
+            async with lock:
+                completed += 1
+                if not ok:
+                    fail.add((proxy, protocol))
+                if progress_cb is not None:
+                    progress_cb(completed, total)
+            queue.task_done()
 
-    tasks = [
-        asyncio.create_task(run(p, proto, site))
-        for (p, proto) in proxies
-        for site in sites
-    ]
-    await asyncio.gather(*tasks)
-
+    workers = max(1, min(concurrency, total))
+    await asyncio.gather(*(worker() for _ in range(workers)))
     return set(proxies) - fail

@@ -12,7 +12,6 @@ import ctypes
 import sys
 import time
 from collections import deque
-from dataclasses import dataclass
 
 from rich.align import Align
 from rich.box import ROUNDED
@@ -20,23 +19,15 @@ from rich.console import Console, Group
 from rich.layout import Layout
 from rich.live import Live
 from rich.panel import Panel
-from rich.progress import (
-    BarColumn,
-    Progress,
-    SpinnerColumn,
-    TaskProgressColumn,
-    TextColumn,
-    TimeElapsedColumn,
-)
 from rich.table import Table
 from rich.text import Text
 
+from . import theme
+
 # Theme colors (kept consistent with v2.0 for visual continuity).
-GREEN = "#00e5a8"
-CYAN = "#38bdf8"
-MUTED = "grey62"
-RED = "#f43f5e"
-YELLOW = "#fbbf24"
+from .theme import AMBER, CYAN, GREEN, MUTED, RED  # noqa: F401  (re-exported for cli/wizard)
+
+YELLOW = AMBER
 
 
 # ---------------------------------------------------------------------------
@@ -79,9 +70,7 @@ def _enable_windows_vt() -> bool:
             mode = ctypes.c_uint32()
             if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
                 continue
-            kernel32.SetConsoleMode(
-                handle, mode.value | ENABLE_VIRTUAL_TERMINAL_PROCESSING
-            )
+            kernel32.SetConsoleMode(handle, mode.value | ENABLE_VIRTUAL_TERMINAL_PROCESSING)
             updated = True
         return updated
     except (OSError, AttributeError):
@@ -102,131 +91,6 @@ def _build_console() -> Console:
 
 
 console = _build_console()
-
-
-@dataclass
-class DashboardState:
-    """Mutable counters the dashboard reads on every refresh tick."""
-
-    total: int = 0
-    checked: int = 0
-    working: int = 0
-    started_at: float = 0.0
-    label: str = ""
-    threads: int = 0
-    cores: int = 0
-    samples: deque = None  # type: ignore[assignment]
-
-    def __post_init__(self) -> None:
-        if self.samples is None:
-            self.samples = deque(maxlen=60)
-
-
-def _bar(pct: float, width: int = 34) -> Text:
-    filled = int(width * pct / 100)
-    t = Text()
-    t.append("━" * filled, style=f"bold {GREEN}")
-    t.append("━" * (width - filled), style="grey30")
-    return t
-
-
-def _recent_hit_rate(state: DashboardState) -> float:
-    if len(state.samples) < 2:
-        return 0.0
-    _, c_old, w_old = state.samples[0]
-    _, c_new, w_new = state.samples[-1]
-    dc = c_new - c_old
-    dw = w_new - w_old
-    return (dw / dc * 100.0) if dc > 0 else 0.0
-
-
-def build_panel(state: DashboardState) -> Panel:
-    pct = (state.checked / state.total * 100) if state.total else 0.0
-    elapsed = max(time.time() - state.started_at, 1e-6)
-    cpm = state.checked / elapsed * 60.0
-    hit = (state.working / state.checked * 100) if state.checked else 0.0
-
-    prog = Table.grid(padding=(0, 1))
-    prog.add_column()
-    prog.add_column(justify="right", style=f"bold {GREEN}")
-    prog.add_row(_bar(pct), f"{pct:5.1f}%")
-
-    counts = Text()
-    counts.append(f"{state.checked:,}", style="bold white")
-    counts.append(f" / {state.total:,} checked", style=MUTED)
-
-    metrics = Table.grid(padding=(0, 3), expand=True)
-    for _ in range(5):
-        metrics.add_column(justify="center")
-
-    def cell(label: str, val: str, color: str) -> Text:
-        c = Text(justify="center")
-        c.append(val + "\n", style=f"bold {color}")
-        c.append(label, style=MUTED)
-        return c
-
-    metrics.add_row(
-        cell("WORKING", f"{state.working:,}", GREEN),
-        cell("HIT RATE (avg)", f"{hit:.1f}%", CYAN),
-        cell("HIT RATE (recent)", f"{_recent_hit_rate(state):.1f}%", CYAN),
-        cell("CPM", f"{cpm:,.0f}", YELLOW),
-        cell("ELAPSED", f"{elapsed:,.0f}s", "white"),
-    )
-
-    cfg = Text()
-    cfg.append("  type ", style=MUTED)
-    cfg.append(state.label, style="white")
-    cfg.append("    cores ", style=MUTED)
-    cfg.append(str(state.cores), style="white")
-    cfg.append("    threads ", style=MUTED)
-    cfg.append(f"{state.threads}", style="white")
-
-    body = Group(
-        cfg,
-        Text(""),
-        prog,
-        Align.right(counts),
-        Text(""),
-        metrics,
-    )
-    return Panel(
-        body,
-        title=f"[bold {GREEN}]Validating Proxies[/]",
-        subtitle=f"[{MUTED}]zyre-proxy-scraper v3[/]",
-        border_style=GREEN,
-        box=ROUNDED,
-        padding=(1, 3),
-    )
-
-
-def scrape_progress(total: int) -> Progress:
-    """Progress bar used during the scrape phase.
-
-    Kept for users on real TTYs; the default flow uses ``SimpleProgress``
-    which renders one line per update and works in any terminal, including
-    non-TTY captures (CI logs, file redirects, etc.).
-    """
-    return Progress(
-        SpinnerColumn(style=GREEN),
-        TextColumn(f"[bold {GREEN}]Fetching sources[/]"),
-        BarColumn(complete_style=GREEN, finished_style=GREEN, pulse_style=CYAN),
-        TaskProgressColumn(),
-        TextColumn("[bold white]{task.fields[found]:,}[/] [grey62]proxies[/]"),
-        TimeElapsedColumn(),
-        console=console,
-    )
-
-
-def filter_progress(total: int) -> Progress:
-    return Progress(
-        SpinnerColumn(style=RED),
-        TextColumn(f"[bold {RED}]Filtering targets[/]"),
-        BarColumn(complete_style=RED, finished_style=RED, pulse_style="#fb7185"),
-        TaskProgressColumn(),
-        TextColumn("[bold white]{task.fields[blocked]:,}[/] [grey62]blocked[/]"),
-        TimeElapsedColumn(),
-        console=console,
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -272,16 +136,19 @@ class SimpleProgress:
         self._min_interval = 0.2  # 5 updates/sec
         self._finished = False
         import sys as _sys
+
         self._tty = _sys.stderr.isatty()
         self._last_len = 0
 
     def start(self) -> None:
         import time as _t
+
         self._start_ts = _t.time()
         self._print_line(0, "", force=True)
 
     def update(self, done: int, *, extra: str = "") -> None:
         import time as _t
+
         self._done = done
         now = _t.time()
         if now - self._last_print < self._min_interval and done < self.total:
@@ -292,11 +159,13 @@ class SimpleProgress:
     def _print_line(self, done: int, extra: str, *, force: bool) -> None:
         import sys as _sys
         import time as _t
+
         pct = (done / self.total * 100) if self.total else 0.0
         elapsed = _t.time() - self._start_ts if self._start_ts else 0.0
         bar = self._ascii_bar(pct)
         extra_str = f"  {extra}" if extra else ""
         line = f"  {bar} {pct:5.1f}%  {done:,}/{self.total:,}  {elapsed:5.1f}s{extra_str}"
+
         if self._tty:
             # Overwrite the previous line in place.
             pad = max(0, self._last_len - len(line))
@@ -318,13 +187,13 @@ class SimpleProgress:
         self._finished = True
         import sys as _sys
         import time as _t
+
         elapsed = _t.time() - self._start_ts if self._start_ts else 0.0
         if self._tty:
             # Clear the live line, then print a clean one.
             _sys.stderr.write("\r" + " " * self._last_len + "\r")
         _sys.stderr.write(
-            f"  [done] {self.label} complete - {self._done:,}/{self.total:,} "
-            f"in {elapsed:.1f}s\n"
+            f"  [done] {self.label} complete - {self._done:,}/{self.total:,} in {elapsed:.1f}s\n"
         )
         _sys.stderr.flush()
         # Summary on stdout so it survives a `2>&1` redirect.
@@ -369,9 +238,11 @@ class RichTUIDashboard:
         self._started_at = time.time()
         self._checked = 0
         self._working = 0
+        self._failed = 0
         self._samples: list[tuple[float, int, int]] = []
         self._events: deque[tuple[str, str, str]] = deque(maxlen=8)
         self._phase = "scrape"
+        self._frame = 0
 
     def set_phase(self, phase: str) -> None:
         self._phase = phase
@@ -383,6 +254,7 @@ class RichTUIDashboard:
     def update(self, checked: int, working: int) -> None:
         self._checked = checked
         self._working = working
+        self._failed = max(0, checked - working)
         self._samples.append((time.time(), checked, working))
         if len(self._samples) > 120:
             self._samples = self._samples[-120:]
@@ -399,12 +271,28 @@ class RichTUIDashboard:
         dw = w_new - w_old
         return (dw / dc * 100.0) if dc > 0 else 0.0
 
+    def _spark_values(self) -> list[float]:
+        if len(self._samples) < 2:
+            return []
+        rates: list[float] = []
+        window = self._samples[-40:]
+        for index in range(1, len(window)):
+            _, c0, w0 = window[index - 1]
+            _, c1, w1 = window[index]
+            dc = c1 - c0
+            rates.append(((w1 - w0) / dc * 100.0) if dc > 0 else 0.0)
+        return rates
+
     def render(self) -> Layout:
         pct = (self._checked / self.total * 100) if self.total else 0.0
         elapsed = max(time.time() - self._started_at, 1e-6)
         cpm = self._checked / elapsed * 60.0
         hit = self._hit_avg()
         recent = self._hit_recent()
+        g = theme.glyphs()
+        self._frame += 1
+        spinner = "◐◓◑◒" if theme._supports_unicode() else "|/-\\"
+        spin = spinner[self._frame % len(spinner)]
 
         layout = Layout()
         layout.split_column(
@@ -414,91 +302,91 @@ class RichTUIDashboard:
         )
         layout["body"].split_row(
             Layout(name="left"),
-            Layout(name="right", size=38),
+            Layout(name="right", size=40),
         )
 
-        # Header — title + clocks
         title = Text()
-        title.append(" ZYRE ", style=f"bold {GREEN}")
-        title.append(f"{self._phase.upper()}", style=f"bold {CYAN}")
-        title.append("    ")
-        title.append(self.label, style="bold white")
-        title.append("    ")
-        title.append(f"{cpm:,.0f} cpm", style=YELLOW)
-        layout["header"].update(
-            Panel(title, box=ROUNDED, border_style=GREEN, padding=(0, 2))
-        )
+        title.append(f" {g['active']} ", style=f"bold {theme.GREEN}")
+        title.append("ZYRE", style=f"bold {theme.GREEN}")
+        title.append("  ", style=theme.MUTED)
+        title.append(f"{spin} ", style=f"bold {theme.CYAN}")
+        title.append(f"{self._phase.upper()}", style=f"bold {theme.CYAN}")
+        title.append("   ", style=theme.MUTED)
+        title.append(self.label, style=f"bold {theme.WHITE}")
+        title.append("   ", style=theme.MUTED)
+        title.append(f"{cpm:,.0f} cpm", style=f"bold {theme.AMBER}")
+        layout["header"].update(Panel(title, box=ROUNDED, border_style=theme.GREEN, padding=(0, 2)))
 
-        # Left body: progress bar + counters
-        from rich.align import Align
-        from rich.console import Group
-        bar_text = Text()
-        bar_text.append(_ascii_progress_bar(pct, width=46), style=f"bold {GREEN}")
-        bar_text.append(f"  {pct:5.1f}%", style="bold white")
-        lines = Text.from_markup(
-            f"  [bold white]{self._checked:,}[/] of [bold white]{self.total:,}[/] checked"
-            f"\n\n  working: [bold {GREEN}]{self._working:,}[/]   "
-            f"hit: [bold {CYAN}]{hit:.1f}%[/]   "
-            f"recent: [bold {CYAN}]{recent:.1f}%[/]"
-        )
+        bar_text = theme.bar(pct, width=44, color=theme.GREEN)
+        lines = Text()
+        lines.append(f"  {self._checked:,}", style=f"bold {theme.WHITE}")
+        lines.append(f" / {self.total:,} checked", style=theme.MUTED)
+        lines.append("\n\n  ")
+        lines.append("working ", style=theme.MUTED)
+        lines.append(f"{self._working:,}", style=f"bold {theme.GREEN}")
+        lines.append("   slot ", style=theme.MUTED)
+        lines.append(f"{hit:.1f}%", style=f"bold {theme.CYAN}")
+        lines.append("   live ", style=theme.MUTED)
+        lines.append(f"{recent:.1f}%", style=f"bold {theme.CYAN}")
+        lines.append("   drop ", style=theme.MUTED)
+        lines.append(f"{self._failed:,}", style=f"bold {theme.RED}")
         left_group = Group(
             Align.left(bar_text),
             Text(""),
             lines,
             Text(""),
+            theme.sparkline(self._spark_values(), width=44),
+            Text(""),
             Text.from_markup(
-                f"  [{MUTED}]sources: {self.sources_total}   "
-                f"threads: {self.threads}   "
-                f"target samples: {len(self._samples)}[/]",
+                f"  [{theme.MUTED}]sources {self.sources_total}   "
+                f"workers {self.threads}   "
+                f"frames {len(self._samples)}[/]"
             ),
         )
         layout["left"].update(
-            Panel(left_group, box=ROUNDED, border_style=MUTED, title="[bold]Check loop[/]")
+            Panel(
+                left_group,
+                box=ROUNDED,
+                border_style=theme.BORDER,
+                title=f"[bold {theme.WHITE}]Check loop[/]",
+            )
         )
 
-        # Right body: stats table
-        from rich.table import Table
         stats = Table(
             box=ROUNDED,
-            border_style=GREEN,
-            title="[bold white]Live stats[/]",
+            border_style=theme.GREEN,
+            title=f"[bold {theme.WHITE}]Live stats[/]",
             title_justify="left",
             padding=(0, 1),
         )
-        stats.add_column("Metric", style=MUTED)
-        stats.add_column("Value", justify="right", style="bold white")
-        stats.add_row("Working",      f"{self._working:,}")
-        stats.add_row("Hit (avg)",    f"{hit:.1f}%")
+        stats.add_column("Metric", style=theme.MUTED)
+        stats.add_column("Value", justify="right", style=f"bold {theme.WHITE}")
+        stats.add_row("Working", f"{self._working:,}")
+        stats.add_row("Hit (avg)", f"{hit:.1f}%")
         stats.add_row("Hit (recent)", f"{recent:.1f}%")
-        stats.add_row("CPM",          f"{cpm:,.0f}")
-        stats.add_row("Progress",     f"{pct:.1f}%")
-        stats.add_row("Elapsed",      f"{elapsed:,.0f}s")
+        stats.add_row("CPM", f"{cpm:,.0f}")
+        stats.add_row("Progress", f"{pct:.1f}%")
+        stats.add_row("Elapsed", f"{elapsed:,.0f}s")
         layout["right"].update(stats)
 
-        # Footer: recent events
         ev_rows = []
         for kind, msg, ts in list(self._events)[-6:]:
-            color = GREEN if kind == "ok" else (RED if kind == "fail" else CYAN)
+            color = theme.GREEN if kind == "ok" else (theme.RED if kind == "fail" else theme.CYAN)
             sym = "+" if kind == "ok" else ("x" if kind == "fail" else "*")
-            ev_rows.append(f"  [{color}]{sym}[/{color}] [{MUTED}]{ts}[/{MUTED}]  {msg}")
+            ev_rows.append(f"  [{color}]{sym}[/{color}] [{theme.MUTED}]{ts}[/{theme.MUTED}]  {msg}")
         if not ev_rows:
-            ev_rows = [f"  [{MUTED}]waiting for events...[/{MUTED}]"]
-        ev_text = Text.from_markup("\n".join(ev_rows))
+            ev_rows = [f"  [{theme.MUTED}]waiting for events...[/{theme.MUTED}]"]
+        ev_text = Text.from_markup(chr(10).join(ev_rows))
         layout["footer"].update(
             Panel(
                 ev_text,
                 box=ROUNDED,
-                border_style=MUTED,
-                title="[bold]Events[/]",
+                border_style=theme.BORDER,
+                title=f"[bold {theme.WHITE}]Events[/]",
                 padding=(0, 1),
             )
         )
         return layout
-
-
-# ---------------------------------------------------------------------------
-# TUI mode using Live + Layout. Only used when stderr is a TTY.
-# ---------------------------------------------------------------------------
 
 
 class RichTuiRunner:
@@ -556,17 +444,20 @@ class SimpleDashboard:
         self._samples: list[tuple[float, int, int]] = []
         self._done = False
         import sys as _sys
+
         self._tty = _sys.stderr.isatty()
         self._last_len = 0
 
     def start(self) -> None:
         import time as _t
+
         self._start = _t.time()
         self._last_print = self._start
         self._print(force=True)
 
     def update(self, checked: int, working: int) -> None:
         import time as _t
+
         self._checked = checked
         self._working = working
         self._samples.append((_t.time(), checked, working))
@@ -580,6 +471,7 @@ class SimpleDashboard:
     def _print(self, *, force: bool) -> None:
         import sys as _sys
         import time as _t
+
         pct = (self._checked / self.total * 100) if self.total else 0.0
         elapsed = _t.time() - self._start if self._start else 0.0
         cpm = self._checked / max(elapsed, 1e-6) * 60.0
@@ -620,35 +512,21 @@ class SimpleDashboard:
         self._done = True
         import sys as _sys
         import time as _t
+
         elapsed = _t.time() - self._start if self._start else 0.0
         if self._tty:
             _sys.stderr.write("\r" + " " * self._last_len + "\r")
         _sys.stderr.write(
-            f"  [done] Validation complete - {total_working:,} working "
-            f"of {self.total:,} in {elapsed:.1f}s\n"
+            f"  [done] Validation complete - {total_working:,} working of {self.total:,} in {elapsed:.1f}s\n"
         )
         _sys.stderr.flush()
 
 
 def banner() -> Panel:
+    from .providers import provider_names
     from .sources import ALL_SOURCES
 
-    total = len(ALL_SOURCES)
-    sub = Text()
-    sub.append("* ", style=f"bold {GREEN}")
-    sub.append(f"{total} APIs", style="bold white")
-    sub.append("   |   ", style=MUTED)
-    sub.append("HTTP / SOCKS4 / SOCKS5", style="white")
-    sub.append("   |   ", style=MUTED)
-    sub.append("async I/O + multi-judge", style=f"bold {CYAN}")
-    return Panel(
-        sub,
-        border_style=GREEN,
-        title=f"[bold {GREEN}]ZYRE PROXY SCRAPER[/] [{MUTED}]& CHECKER[/]",
-        subtitle=f"[{MUTED}]v3[/]",
-        padding=(1, 3),
-        box=ROUNDED,
-    )
+    return theme.hero_banner(sources=len(ALL_SOURCES), providers=len(provider_names()))
 
 
 def summary_table(title: str, headers: list[str], rows: list[list[str]]) -> Table:

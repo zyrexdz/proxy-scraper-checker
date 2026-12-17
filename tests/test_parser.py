@@ -27,9 +27,9 @@ def test_parses_ip_port_user_pass() -> None:
 
 
 def test_parses_url_form_with_auth() -> None:
-    text = "socks5://user:pass@10.0.0.1:1080"
+    text = "socks5://user:pass@1.2.3.4:1080"
     result = parse(text)
-    assert Proxy("10.0.0.1", 1080, "user", "pass") in result
+    assert Proxy("1.2.3.4", 1080, "user", "pass") in result
 
 
 def test_parses_json_data_array() -> None:
@@ -94,7 +94,7 @@ def test_proxy_to_url_simple() -> None:
     from proxy_scraper.protocols import Protocol
 
     p = Proxy("1.2.3.4", 80)
-    assert p.to_url(Protocol.SOCKS5) == "socks5h://1.2.3.4:80"
+    assert p.to_url(Protocol.SOCKS5) == "socks5://1.2.3.4:80"
 
 
 def test_proxy_to_url_with_auth() -> None:
@@ -126,3 +126,37 @@ def test_protocol_parse_invalid() -> None:
 
     with pytest.raises(ValueError):
         Protocol.parse("telnet")
+
+
+def test_trailing_junk_is_not_a_proxy() -> None:
+    assert parse("1.2.3.4:8080abc") == set()
+    assert parse("1.2.3.4:8080/test") == set()
+    assert parse("1.2.3.4") == set()
+
+
+def test_ipv6_parses_in_json() -> None:
+    text = '[{"ip": "2606:4700::1111", "port": 80}]'
+    assert Proxy("2606:4700::1111", 80) in parse(text)
+
+
+def test_ipv6_parses_in_url() -> None:
+    result = parse("socks5://[2606:4700::1111]:1080")
+    assert Proxy("2606:4700::1111", 1080) in result
+
+
+def test_json_protocol_filter_applies() -> None:
+    from proxy_scraper.protocols import Protocol
+
+    text = (
+        '[{"ip": "1.2.3.4", "port": 1080, "protocols": ["socks5"]},'
+        ' {"ip": "5.6.7.8", "port": 80, "protocols": ["http"]}]'
+    )
+    socks = parse(text, expected=Protocol.SOCKS5)
+    assert Proxy("1.2.3.4", 1080) in socks
+    assert Proxy("5.6.7.8", 80) not in socks
+
+
+def test_ipv6_url_format() -> None:
+    from proxy_scraper.protocols import Protocol
+
+    assert Proxy("2606:4700::1111", 1080).to_url(Protocol.SOCKS5) == "socks5://[2606:4700::1111]:1080"

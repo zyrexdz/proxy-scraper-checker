@@ -17,53 +17,42 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
-from ipaddress import IPv4Address
+from ipaddress import ip_address
 
 from .protocols import Protocol
 
-# 1.2.3.4:8080
 _IPV4_PORT = re.compile(
     r"(?P<ip>(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"
     r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})"
     r"\s*[:]\s*(?P<port>\d{2,5})",
 )
-# ip:port:user:pass
 _IPV4_PORT_AUTH = re.compile(
     r"^(?P<ip>\d{1,3}(?:\.\d{1,3}){3}):(?P<port>\d{2,5}):(?P<user>[^:\s]+):(?P<pass>[^:\s]+)$"
 )
-# ip:port (for free-text extraction where port is bounded)
 _FREE_IP_PORT = re.compile(
     r"(?P<ip>(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"
     r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})"
-    r"[^\w.]+"
+    r"(?:\s|&nbsp;|[\"'>|,])+"
     r"(?P<port>\d{2,5})"
 )
-# protocol://[user:pass@]ip:port
 _URL_FORM = re.compile(
     r"(?P<scheme>https?|socks[45][ah]?)://"
     r"(?:(?P<user>[^:\s]+):(?P<pass>[^@\s]+)@)?"
-    r"(?P<host>\d{1,3}(?:\.\d{1,3}){3})"
+    r"(?:\[(?P<host6>[0-9a-fA-F:]+)\]|(?P<host>\d{1,3}(?:\.\d{1,3}){3}))"
     r":(?P<port>\d{2,5})"
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class Proxy:
-    """A normalized proxy record.
-
-    ``ip`` is always a string (kept as the original — could be IPv4 or IPv6 if a
-    source ever returns it). ``port`` is an int in [1, 65535]. ``user`` and
-    ``passwd`` default to empty strings (no auth).
-    """
-
     ip: str
     port: int
     user: str = ""
     passwd: str = ""
 
-    def __str__(self) -> str:  # pragma: no cover - trivial
+    def __str__(self) -> str:
         if self.user and self.passwd:
             return f"{self.user}:{self.passwd}@{self.ip}:{self.port}"
         return f"{self.ip}:{self.port}"
@@ -76,9 +65,9 @@ class Proxy:
         return bool(self.user) and bool(self.passwd)
 
     def to_url(self, protocol: Protocol) -> str:
-        """Return ``protocol://[user:pass@]ip:port`` for use in client libraries."""
         auth = f"{self.user}:{self.passwd}@" if self.has_auth else ""
-        return f"{protocol.scheme}://{auth}{self.ip}:{self.port}"
+        host = f"[{self.ip}]" if ":" in self.ip else self.ip
+        return f"{protocol.scheme}://{auth}{host}:{self.port}"
 
 
 def _valid_port(port: int) -> bool:
@@ -87,10 +76,9 @@ def _valid_port(port: int) -> bool:
 
 def _valid_ip(ip: str) -> bool:
     try:
-        IPv4Address(ip)
+        return ip_address(ip).is_global
     except ValueError:
         return False
-    return True
 
 
 def _from_url_form(text: str) -> Iterator[Proxy]:
@@ -98,22 +86,31 @@ def _from_url_form(text: str) -> Iterator[Proxy]:
         port = int(m.group("port"))
         if not _valid_port(port):
             continue
-        if not _valid_ip(m.group("host")):
+        host = m.group("host") or m.group("host6")
+        if not host or not _valid_ip(host):
             continue
         yield Proxy(
-            ip=m.group("host"),
+            ip=host,
             port=port,
             user=m.group("user") or "",
             passwd=m.group("pass") or "",
         )
 
 
-def _from_structured(text: str) -> Iterator[Proxy] | None:
-    """Try to interpret the payload as JSON and yield proxies from it.
+def _protocol_matches(tag: str | None, expected: Protocol | None) -> bool:
+    if expected is None or not tag:
+        return True
+    lowered = tag.lower()
+    if expected == Protocol.HTTP:
+        return "http" in lowered
+    if expected == Protocol.SOCKS4:
+        return "socks4" in lowered
+    if expected == Protocol.SOCKS5:
+        return "socks5" in lowered
+    return True
 
-    Returns ``None`` if the payload is not valid JSON, so the caller can fall
-    back to free-text parsing.
-    """
+
+def _from_structured(text: str, expected: Protocol | None) -> Iterator[Proxy] | None:
     try:
         payload = json.loads(text)
     except (json.JSONDecodeError, ValueError):
@@ -141,6 +138,11 @@ def _from_structured(text: str) -> Iterator[Proxy] | None:
             continue
         if not _valid_port(port_i) or not _valid_ip(str(ip)):
             continue
+        tag = item.get("protocols") or item.get("protocol")
+        if isinstance(tag, list):
+            tag = ",".join(str(x) for x in tag)
+        if not _protocol_matches(str(tag) if tag is not None else None, expected):
+            continue
         out.append(
             Proxy(
                 ip=str(ip),
@@ -149,21 +151,18 @@ def _from_structured(text: str) -> Iterator[Proxy] | None:
                 passwd=str(item.get("password") or item.get("pass") or ""),
             )
         )
-    return iter(out) if out else iter([])
+    return iter(out)
 
 
 def _from_text(text: str) -> Iterator[Proxy]:
-    """Parse proxy entries from free text by extracting every plausible IP:port."""
     seen: set[tuple[str, int]] = set()
 
-    # Strategy 1: full URL forms (most precise)
     for p in _from_url_form(text):
         key = (p.ip, p.port)
         if key not in seen:
             seen.add(key)
             yield p
 
-    # Strategy 2: ip:port:user:pass per line
     for line in text.splitlines():
         line = line.strip().strip("'\"")
         m = _IPV4_PORT_AUTH.match(line)
@@ -174,12 +173,11 @@ def _from_text(text: str) -> Iterator[Proxy]:
             seen.add((ip, port))
             yield Proxy(ip=ip, port=port, user=m.group("user"), passwd=m.group("pass"))
 
-    # Strategy 3: bare ip:port per token
     for token in re.split(r"[\s,;\[\](){}<>'\"]+", text):
         token = token.strip()
         if not token:
             continue
-        m = _IPV4_PORT.match(token)
+        m = _IPV4_PORT.fullmatch(token)
         if not m:
             continue
         ip, port = m.group("ip"), int(m.group("port"))
@@ -187,8 +185,6 @@ def _from_text(text: str) -> Iterator[Proxy]:
             seen.add((ip, port))
             yield Proxy(ip=ip, port=port)
 
-    # Strategy 4: free-text extraction (URLs, HTML, log lines) — last resort,
-    # since it has the highest false-positive rate.
     for m in _FREE_IP_PORT.finditer(text):
         ip, port = m.group("ip"), int(m.group("port"))
         if _valid_port(port) and _valid_ip(ip) and (ip, port) not in seen:
@@ -197,39 +193,21 @@ def _from_text(text: str) -> Iterator[Proxy]:
 
 
 def parse(text: str, *, expected: Protocol | None = None) -> set[Proxy]:
-    """Parse a raw source payload into a deduplicated set of ``Proxy``.
-
-    Tries structured (JSON) parsing first, then falls back to text extraction.
-    If ``expected`` is given, items whose ``protocols`` field disagrees with
-    it are dropped.
-    """
     if not text:
         return set()
 
-    structured = _from_structured(text)
+    structured = _from_structured(text, expected)
     if structured is not None:
-        items: Iterable[Proxy] = list(structured)
-        # If JSON yielded nothing, fall through to text — some sources return
-        # valid JSON but empty/oddly-shaped data.
+        items = list(structured)
         if items:
-            return _filter_by_protocol(items, expected)
+            return set(items)
 
     return set(_from_text(text))
 
 
-def _filter_by_protocol(
-    items: Iterable[Proxy], expected: Protocol | None
-) -> set[Proxy]:
-    """Filter items that explicitly tag an incompatible protocol.
-
-    The parser doesn't actually parse JSON's ``protocols`` field — that's
-    done by ``_from_structured`` indirectly. This helper is a no-op kept
-    for compatibility with future enrichment.
-    """
-    return set(items)
-
-
 def parse_file(path: str, *, expected: Protocol | None = None) -> set[Proxy]:
-    """Read a file and parse it. Encoding-tolerant."""
-    with open(path, encoding="utf-8", errors="ignore") as fh:
-        return parse(fh.read(), expected=expected)
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as fh:
+            return parse(fh.read(), expected=expected)
+    except OSError:
+        return set()

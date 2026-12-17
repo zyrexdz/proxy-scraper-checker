@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-_KV_RE = re.compile(r'^\s*([A-Za-z_][\w.-]*)\s*=\s*(.+?)\s*$')
+_KV_RE = re.compile(r"^\s*([A-Za-z_][\w.-]*)\s*=\s*(.+?)\s*$")
 _TABLE_RE = re.compile(r"^\s*\[([A-Za-z_][\w.-]*)\]\s*$")
 _LIST_RE = re.compile(r"^\s*\[(.+)\]\s*$")
 
@@ -75,12 +75,12 @@ def _parse_toml_minimal(text: str) -> dict[str, Any]:
         line = line.split("#", 1)[0].rstrip()
         if not line:
             continue
-        if (m := _TABLE_RE.match(line)):
+        if m := _TABLE_RE.match(line):
             table_name = m.group(1)
             root[table_name] = root.get(table_name, {})
             table = root[table_name]
             continue
-        if (m := _KV_RE.match(line)):
+        if m := _KV_RE.match(line):
             key, raw = m.group(1), m.group(2)
             # Inline list literal
             if raw.startswith("[") and raw.endswith("]"):
@@ -158,13 +158,23 @@ class EnrichmentConfig:
 
 
 @dataclass
+class SourcesConfig:
+    providers: list[str] = field(default_factory=list)
+
+
+@dataclass
 class Config:
     scraper: ScraperConfig = field(default_factory=ScraperConfig)
     checker: CheckerConfig = field(default_factory=CheckerConfig)
     output: OutputConfig = field(default_factory=OutputConfig)
     filter: FilterConfig = field(default_factory=FilterConfig)
     enrichment: EnrichmentConfig = field(default_factory=EnrichmentConfig)
+    sources: SourcesConfig = field(default_factory=SourcesConfig)
     types: list[str] = field(default_factory=lambda: ["http", "socks4", "socks5"])
+    explicit: set[str] = field(default_factory=set, repr=False)
+
+    def has_explicit(self, section: str, key: str) -> bool:
+        return f"{section}.{key}" in self.explicit
 
     @classmethod
     def load(cls, path: Path | None = None) -> Config:
@@ -178,17 +188,18 @@ class Config:
                 data = {}
 
         cfg = cls()
-        for section in ("scraper", "checker", "output", "filter", "enrichment"):
+        for section in ("scraper", "checker", "output", "filter", "enrichment", "sources"):
             sub = data.get(section, {})
             obj = getattr(cfg, section)
             for k, v in sub.items():
                 if hasattr(obj, k):
                     setattr(obj, k, v)
+                    cfg.explicit.add(f"{section}.{k}")
         if "types" in data:
             cfg.types = list(data["types"])
 
         # Env-var overrides — ZPS_<SECTION>_<KEY>.
-        for section in ("scraper", "checker", "output", "filter", "enrichment"):
+        for section in ("scraper", "checker", "output", "filter", "enrichment", "sources"):
             obj = getattr(cfg, section)
             prefix = f"ZPS_{section.upper()}_"
             for k in vars(obj):
@@ -203,6 +214,7 @@ class Config:
                             setattr(obj, k, [x.strip() for x in raw.split(",") if x.strip()])
                         else:
                             setattr(obj, k, target_type(raw))
+                        cfg.explicit.add(f"{section}.{k}")
                     except (TypeError, ValueError):
                         pass
         return cfg

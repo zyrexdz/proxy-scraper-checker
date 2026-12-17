@@ -3,7 +3,71 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.1.0] - Unreleased
+
+### Added
+- **Provider selection.** Sources are grouped into providers (proxifly,
+  monosans, proxyscrape, ...). `--providers` limits a scrape to named
+  providers (comma list or `*` wildcards), `--list-providers` prints each
+  provider with source count, protocols and last-known proxy count.
+- **Interactive provider picker** in the wizard with per-provider bar
+  charts and an animated preview of how many proxies a selection should
+  yield.
+- **Visual redesign**: themed palette, hero banner, step headers, gradient
+  progress bars, sparkline of the live hit rate, and an animated spinner in
+  the TUI dashboard. All glyphs fall back to ASCII on non-UTF-8 terminals.
+- `[sources] providers` config section and `ZPS_SOURCES_PROVIDERS` env var.
+- `--list-providers` command.
+
+### Fixed
+- Anonymity: any X-Forwarded-For style header without our IP is now
+  classified anonymous rather than transparent; header probe falls back to
+  httpbingo.org and accepts list-shaped header values.
+- Target filter uses a bounded worker pool instead of one task per pair.
+- Scraper rotates User-Agents deterministically (no insecure randomness).
+- `--extra-sources` hidden (was a no-op since the empty extra list).
+- Target filter now also applies in check mode.
+- Wizard can enable anonymity/geo enrichment.
+
+## [3.0.1] - Unreleased
+
+### Fixed
+- **HTTP checks now go through the proxy.** `_connector_for` returned a bare
+  `TCPConnector`, so every HTTP proxy was validated against a direct connection
+  and a dead address was reported as working. Same bug fixed in the anonymity
+  probe and the target filter.
+- **SOCKS5 can pass again.** The scheme was `socks5h`, which aiohttp-socks
+  rejects with `ValueError: Invalid scheme component`. Changed to `socks5`.
+- Private, loopback, link-local, multicast, reserved and unspecified IPs are
+  now rejected at parse time, and JSON entries whose `protocols` field does
+  not match the source bucket are dropped.
+- IPv6 addresses work in JSON and URL forms; IPv6 URLs are bracketed.
+- Config `[checker]` values (timeout, retries, concurrency, max_latency_ms)
+  and `[output]` values (formats, out_dir) now apply unless overridden on the
+  CLI. `--enrich` now actually forces anonymity and geo enrichment, and
+  `--max-latency` is applied on every code path (including the TUI and
+  headless paths).
+- The wizard's target filter now reaches the pipeline.
+- `--no-color` actually disables color on Windows; the wizard no longer runs
+  when any flag is passed; `--preset custom` no longer KeyErrors.
+- `--reset-health` clears the source health ledger, and stale source entries
+  expire after 12 hours instead of being skipped forever.
+- Windows fd-limit bump now calls `_setmaxstdio` on ucrtbase, not ws2_32.
+- Source catalog pruned to 115 live entries; 35 dead/empty URLs removed and a
+  malformed URL fixed.
+- Removed the dead v2 UI panel code, unused helpers, and duplicated scrape
+  loop (CLI now calls `scraper.scrape`).
+- Checker and scraper share one aiohttp session per proxy/run; check_all uses
+  a bounded worker queue instead of one task per proxy; judge selection is
+  rotated per worker; geo lookups are rate-limited to 45/min.
+
+### Changed
+- Default preset is `balanced` (was `recommended`), matching the README.
+- `Python 3.9` compatibility restored: removed `slots=True` from dataclasses.
+- Tests: 79 (was 61), including real local HTTP proxy regression tests.
+
 ## [3.0.0] — 2026-XX-XX
+
 
 ### Changed
 - **Complete rewrite**. The codebase is now a properly modular Python package

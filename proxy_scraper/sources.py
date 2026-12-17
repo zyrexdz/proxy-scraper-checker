@@ -18,12 +18,12 @@ import time
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Final
+from typing import ClassVar, Final
 
 from .protocols import Protocol
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class Source:
     """A single proxy source endpoint."""
 
@@ -77,9 +77,6 @@ _HTTP_SOURCES: Final[tuple[Source, ...]] = (
         "?request=display_proxies&proxy_format=protocolipport&format=text&protocol=socks5",
         Protocol.SOCKS5,
     ),
-    Source("https://openproxy.space/list/http", Protocol.HTTP, notes="json output"),
-    Source("https://openproxy.space/list/socks4", Protocol.SOCKS4, notes="json output"),
-    Source("https://openproxy.space/list/socks5", Protocol.SOCKS5, notes="json output"),
 
     # ----- The big GitHub mirror list (SpeedX, mono-san, ShiftyTR, Clarketm,
     #       vakhov, zevtyardt, etc.) -----
@@ -92,13 +89,10 @@ _HTTP_SOURCES: Final[tuple[Source, ...]] = (
     Source("https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt", Protocol.HTTP),
     Source("https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/socks4.txt", Protocol.SOCKS4),
     Source("https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/socks5.txt", Protocol.SOCKS5),
-    Source("https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/https.txt", Protocol.HTTP),
     Source("https://raw.githubusercontent.com/roosterkid/openproxylist/main/HTTPS_RAW.txt", Protocol.HTTP),
     Source("https://raw.githubusercontent.com/roosterkid/openproxylist/main/SOCKS4_RAW.txt", Protocol.SOCKS4),
     Source("https://raw.githubusercontent.com/roosterkid/openproxylist/main/SOCKS5_RAW.txt", Protocol.SOCKS5),
     Source("https://raw.githubusercontent.com/clarketm/proxy-list/master/proxy-list-raw.txt", Protocol.HTTP),
-    Source("https://raw.githubusercontent.com/clarketm/proxy-list/master/proxies-socks4.txt", Protocol.SOCKS4),
-    Source("https://raw.githubusercontent.com/clarketm/proxy-list/master/proxies-socks5.txt", Protocol.SOCKS5),
     Source("https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/http.txt", Protocol.HTTP),
     Source("https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/https.txt", Protocol.HTTP),
     Source("https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/socks4.txt", Protocol.SOCKS4),
@@ -174,24 +168,11 @@ _HTTP_SOURCES: Final[tuple[Source, ...]] = (
     Source("https://raw.githubusercontent.com/xyzs996/free-proxy-health-list/main/socks4.txt", Protocol.SOCKS4),
     Source("https://raw.githubusercontent.com/xyzs996/free-proxy-health-list/main/socks5.txt", Protocol.SOCKS5),
     # elliottophellia/proxylist — nested path, per-country cuts
-    Source("https://raw.githubusercontent.com/elliottophellia/proxylist/main/results/http/global/http_checked.txt", Protocol.HTTP, notes="elliottophellia"),
-    Source("https://raw.githubusercontent.com/elliottophellia/proxylist/main/results/https/global/https_checked.txt", Protocol.HTTP),
-    Source("https://raw.githubusercontent.com/elliottophellia/proxylist/main/results/socks4/global/socks4_checked.txt", Protocol.SOCKS4),
-    Source("https://raw.githubusercontent.com/elliottophellia/proxylist/main/results/socks5/global/socks5_checked.txt", Protocol.SOCKS5),
     # ClearProxy/checked-proxy-list — tested against popular sites
-    Source("https://raw.githubusercontent.com/ClearProxy/checked-proxy-list/main/http.txt", Protocol.HTTP, notes="ClearProxy, site-tested"),
-    Source("https://raw.githubusercontent.com/ClearProxy/checked-proxy-list/main/socks4.txt", Protocol.SOCKS4),
-    Source("https://raw.githubusercontent.com/ClearProxy/checked-proxy-list/main/socks5.txt", Protocol.SOCKS5),
     # openproxyhub/proxy-exports
-    Source("https://raw.githubusercontent.com/openproxyhub/proxy-exports/main/http.txt", Protocol.HTTP, notes="openproxyhub"),
-    Source("https://raw.githubusercontent.com/openproxyhub/proxy-exports/main/socks4.txt", Protocol.SOCKS4),
-    Source("https://raw.githubusercontent.com/openproxyhub/proxy-exports/main/socks5.txt", Protocol.SOCKS5),
     # rix4uni/fresh-proxy-list — combined file
     Source("https://raw.githubusercontent.com/rix4uni/fresh-proxy-list/main/proxylist.txt", Protocol.HTTP, notes="rix4uni, combined"),
     # Thordata/awesome-free-proxy-list
-    Source("https://raw.githubusercontent.com/Thordata/awesome-free-proxy-list/main/http.txt", Protocol.HTTP, notes="Thordata, metadata-rich"),
-    Source("https://raw.githubusercontent.com/Thordata/awesome-free-proxy-list/main/socks4.txt", Protocol.SOCKS4),
-    Source("https://raw.githubusercontent.com/Thordata/awesome-free-proxy-list/main/socks5.txt", Protocol.SOCKS5),
     # saisuiu/Lionkings-Http-Proxys-Proxies
     Source("https://raw.githubusercontent.com/saisuiu/Lionkings-Http-Proxys-Proxies/main/free.txt", Protocol.HTTP, notes="saisuiu, HTTP-focused"),
     # proxifly (raw + jsdelivr CDN mirror)
@@ -212,51 +193,27 @@ _HTTP_SOURCES: Final[tuple[Source, ...]] = (
     Source("https://raw.githubusercontent.com/adasd223/http-proxy-list-2026/main/socks5.txt", Protocol.SOCKS5),
     Source("https://raw.githubusercontent.com/dpangestuw/Free-Proxy/main/http_proxies.txt", Protocol.HTTP),
     Source("https://raw.githubusercontent.com/dpangestuw/Free-Proxy/main/socks5_proxies.txt", Protocol.SOCKS5),
-    Source("https://raw.githubusercontent.com/r00tee/Proxy-List/main/Http.txt", Protocol.HTTP),
     Source("https://raw.githubusercontent.com/r00tee/Proxy-List/main/Socks5.txt", Protocol.SOCKS5),
     Source("https://raw.githubusercontent.com/r00tee/Proxy-List/main/Socks4.txt", Protocol.SOCKS4),
-    Source("https://raw.githubusercontent.com/wiki/gfpcom/free-proxy-list/lists/http.txt", Protocol.HTTP),
-    Source("https://raw.githubusercontent.com/wiki/gfpcom/free-proxy-list/lists/socks5.txt", Protocol.SOCKS5),
     Source("https://freshfreeproxylist.wordpress.com/", Protocol.HTTP),
-    Source("https://www.my-proxy.com/free-proxy-list.html", Protocol.HTTP),
-    Source("https://www.my-proxy.com/free-socks-4-proxy.html", Protocol.SOCKS4),
-    Source("https://www.my-proxy.com/free-socks-5-proxy.html", Protocol.SOCKS5),
     Source("https://free-proxy-list.net/", Protocol.HTTP),
     Source("https://www.sslproxies.org/", Protocol.HTTP),
     Source("https://us-proxy.org/", Protocol.HTTP),
     Source("https://www.socks-proxy.net/", Protocol.SOCKS4),
     Source("https://webanetlabs.net/publ/24", Protocol.HTTP),
-    Source("https://sockslist.us/Api?request=display&country=all&level=all&token=free", Protocol.SOCKS5),
     Source("https://proxyhub.me/en/all-socks-proxy-list.html", Protocol.SOCKS5),
     Source("https://papaproxy.net/ru/socks.php", Protocol.SOCKS5),
     Source("https://papaproxy.net/ru/socks5.php", Protocol.SOCKS5),
     Source("https://cyber-gateway.net/get-proxy/free-proxy/56-free-socks-proxy", Protocol.SOCKS5),
-    Source("https://list.proxylistplus.com/Socks-List-1", Protocol.SOCKS4),
-    Source("https://list.proxylistplus.com/HTTP-List-1", Protocol.HTTP),
-    Source("https://api.nameless.com.np/api/proxy", Protocol.HTTP, notes="community-hosted API"),
-    Source("https://www.proxyscan.io/api/proxy?format=txt&type=http", Protocol.HTTP),
-    Source("https://www.proxyscan.io/api/proxy?format=txt&type=socks4", Protocol.SOCKS4),
-    Source("https://www.proxyscan.io/api/proxy?format=txt&type=socks5", Protocol.SOCKS5),
 
     # ----- Country-specific (opt-in via --extra-sources) -----
-    Source("https://proxy5.net/free-proxy/iran", Protocol.HTTP, notes="country-specific: Iran"),
-    Source("https://proxy5.net/free-proxy/china", Protocol.HTTP, notes="country-specific: China"),
     Source("https://fineproxy.org/free-proxies/asia/china/", Protocol.HTTP, notes="country-specific: China, 15-min refresh"),
-    Source("https://saisuiu/Lionkings-Http-Proxys-Proxies/main/cnfree.txt", Protocol.HTTP, notes="country-specific: China"),
 )
 
 # External HTML scrapers — disabled by default because they require a parser
 # tailored to each site. Left here as a hook for v3.1.
-_EXTRA_SOURCES: Final[tuple[Source, ...]] = (
-    Source("https://hidemy.name/en/proxy-list/", Protocol.HTTP),
-    Source("https://spys.one/en/free-proxy-list/", Protocol.HTTP),
-    Source("https://www.proxynova.com/proxy-list/", Protocol.HTTP),
-    Source("https://hide.mn/en/proxy-list/", Protocol.HTTP, notes="static HTML, paginated, ~16k entries"),
-    Source("https://free.geonix.com/en/", Protocol.HTTP, notes="static HTML, country/anonymity filters"),
-    Source("https://www.live-socks.net/", Protocol.SOCKS4, notes="socks specialists, dated archive URLs"),
-    Source("https://www.live-socks.net/", Protocol.SOCKS5),
-    Source("https://advanced.name/freeproxy", Protocol.HTTP, notes="~706 live proxies"),
-)
+_EXTRA_SOURCES: Final[tuple[Source, ...]] = ()
+
 
 # All sources combined (extra ones are opt-in).
 ALL_SOURCES: Final[tuple[Source, ...]] = _HTTP_SOURCES + _EXTRA_SOURCES
@@ -300,10 +257,16 @@ class SourceHealth:
         total = self.successes + self.failures
         return self.successes / total if total else 0.0
 
+    STALE_AFTER_FAILURES: ClassVar[int] = 5
+    STALE_TTL_SECONDS: ClassVar[float] = 12 * 3600
+
     @property
     def is_stale(self) -> bool:
-        # Auto-skip after 5 consecutive failures.
-        return self.consecutive_failures >= 5
+        if self.consecutive_failures < self.STALE_AFTER_FAILURES:
+            return False
+        if not self.last_failure_ts:
+            return True
+        return (time.time() - self.last_failure_ts) < self.STALE_TTL_SECONDS
 
     def record_success(self, *, count: int) -> None:
         self.successes += 1
@@ -362,6 +325,9 @@ class SourceHealthBook:
     def reset_consecutive(self, source: Source) -> None:
         """Clear the consecutive-failure counter — useful after a manual refresh."""
         self.get(source).consecutive_failures = 0
+
+    def clear(self) -> None:
+        self._records.clear()
 
     def save(self) -> None:
         try:

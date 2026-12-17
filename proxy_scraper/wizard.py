@@ -12,32 +12,38 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from rich.box import HEAVY, ROUNDED
+from rich.box import ROUNDED
 from rich.console import Console
-from rich.panel import Panel
 from rich.prompt import Confirm, FloatPrompt, IntPrompt, Prompt
 from rich.table import Table
-from rich.text import Text
 
-from . import __version__
+from . import theme
 from .cli import PRESETS
 from .protocols import ALL_PROTOCOLS, Protocol
+from .providers import provider_stats
 from .ui import CYAN, GREEN, MUTED, RED, YELLOW
 
 _VALID_FORMATS = ["txt", "txt-url", "json", "csv", "combined"]
 
 
+_STEP_TOTAL = 7
+
+
 def _header(console: Console) -> None:
-    head = Text()
-    head.append("ZYRE ", style=f"bold {GREEN}")
-    head.append("PROXY SCRAPER", style=f"bold {CYAN}")
-    head.append("  ")
-    head.append(f"v{__version__}", style=MUTED)
+    from .providers import provider_names
+    from .sources import ALL_SOURCES
+
     console.print()
-    console.print(Panel(head, box=HEAVY, border_style=GREEN, padding=(0, 2)))
+    console.print(theme.hero_banner(sources=len(ALL_SOURCES), providers=len(provider_names())))
+
+
+def _step(console: Console, index: int, title: str, *, hint: str = "") -> None:
+    console.print()
+    console.print(theme.step_header(index, _STEP_TOTAL, title, hint=hint))
 
 
 def _prompt_action(console: Console) -> str:
+    _step(console, 1, "Choose an action")
     table = Table(
         box=ROUNDED,
         border_style=MUTED,
@@ -58,6 +64,7 @@ def _prompt_action(console: Console) -> str:
 
 
 def _prompt_protocols(console: Console) -> list[Protocol]:
+    _step(console, 2, "Protocols", hint="toggle the wire formats you want")
     table = Table(
         box=ROUNDED,
         border_style=MUTED,
@@ -88,6 +95,7 @@ def _prompt_protocols(console: Console) -> list[Protocol]:
 
 
 def _prompt_formats(console: Console) -> list[str]:
+    _step(console, 4, "Output formats")
     table = Table(
         box=ROUNDED,
         border_style=MUTED,
@@ -99,11 +107,11 @@ def _prompt_formats(console: Console) -> list[str]:
     table.add_column("#", justify="right", style=f"bold {CYAN}", width=3)
     table.add_column("Format", style="bold")
     table.add_column("What you get")
-    table.add_row("1", "txt",       "ip:port per line, one file per protocol")
-    table.add_row("2", "txt-url",   "protocol://user:pass@ip:port per line")
-    table.add_row("3", "json",      "one JSON file with ip/port/latency/country/anonymity")
-    table.add_row("4", "csv",       "single CSV, spreadsheet-friendly")
-    table.add_row("5", "combined",  "one TXT with every working proxy across all protocols")
+    table.add_row("1", "txt", "ip:port per line, one file per protocol")
+    table.add_row("2", "txt-url", "protocol://user:pass@ip:port per line")
+    table.add_row("3", "json", "one JSON file with ip/port/latency/country/anonymity")
+    table.add_row("4", "csv", "single CSV, spreadsheet-friendly")
+    table.add_row("5", "combined", "one TXT with every working proxy across all protocols")
     console.print(table)
     raw = Prompt.ask(
         "[bold]>[/] pick (e.g. 1,3) — enter for default (txt)",
@@ -122,6 +130,7 @@ def _prompt_formats(console: Console) -> list[str]:
 
 
 def _prompt_preset(console: Console) -> tuple[str, dict]:
+    _step(console, 5, "Quality preset", hint="higher presets are slower but keep more proxies")
     table = Table(
         box=ROUNDED,
         border_style=MUTED,
@@ -135,11 +144,11 @@ def _prompt_preset(console: Console) -> tuple[str, dict]:
     table.add_column("Timeout", justify="right")
     table.add_column("Max ping", justify="right")
     table.add_column("Tries")
-    table.add_row("1", "ULTIMATE",    "3.0s",  "1500ms",  "1")
-    table.add_row("2", "BALANCED",    "6.0s",  "3500ms",  "2")
-    table.add_row("3", "RECOMMENDED", "8.0s",  "6000ms",  "3")
-    table.add_row("4", "CATCH-ALL",   "15.0s", "12000ms", "3")
-    table.add_row("5", "CUSTOM",      "-",     "-",       "-")
+    table.add_row("1", "ULTIMATE", "3.0s", "1500ms", "1")
+    table.add_row("2", "BALANCED", "6.0s", "3500ms", "2")
+    table.add_row("3", "RECOMMENDED", "8.0s", "6000ms", "3")
+    table.add_row("4", "CATCH-ALL", "15.0s", "12000ms", "3")
+    table.add_row("5", "CUSTOM", "-", "-", "-")
     console.print(table)
     choice = Prompt.ask("[bold]>[/] preset", choices=["1", "2", "3", "4", "5"], default="2")
     name = {"1": "ultimate", "2": "balanced", "3": "recommended", "4": "catch-all", "5": "custom"}[choice]
@@ -158,7 +167,60 @@ def _prompt_preset(console: Console) -> tuple[str, dict]:
     )
 
 
+def _prompt_providers(console: Console, protocols: list[Protocol]) -> list[str] | None:
+    stats = provider_stats(protocols=list(protocols))
+    _step(console, 3, "Providers", hint="pick where the proxies come from")
+    console.print(theme.provider_bars(stats, top=8))
+    console.print()
+    if not stats:
+        return None
+    table = Table(
+        box=ROUNDED,
+        border_style=MUTED,
+        header_style=f"bold {GREEN}",
+        title="Providers (which sources to download from)",
+        title_justify="left",
+        padding=(0, 2),
+    )
+    table.add_column("#", justify="right", style=f"bold {CYAN}", width=3)
+    table.add_column("Provider", style="bold")
+    table.add_column("Sources", justify="right")
+    table.add_column("Protocols")
+    table.add_column("Last known", justify="right")
+    for i, stat in enumerate(stats, 1):
+        est = f"{stat.estimated:,}" if stat.estimated_known else "-"
+        table.add_row(str(i), stat.name, str(len(stat.sources)), ", ".join(stat.protocols), est)
+    console.print(table)
+    raw = Prompt.ask(
+        "[bold]>[/] pick providers (e.g. 1,3,5 or names like monosans,proxifly) - enter for all",
+        default="",
+    ).strip()
+    if not raw or raw.lower() in ("all", "*"):
+        theme.animate_preview(console, stats, None)
+        return None
+    selected: list[str] = []
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if part.isdigit():
+            idx = int(part) - 1
+            if 0 <= idx < len(stats):
+                name = stats[idx].name
+                if name not in selected:
+                    selected.append(name)
+        else:
+            if part not in selected:
+                selected.append(part)
+    if not selected:
+        return None
+    lowered = {name.lower() for name in selected}
+    theme.animate_preview(console, stats, lowered)
+    return selected
+
+
 def _prompt_filter(console: Console) -> tuple[bool, list[str]]:
+    _step(console, 6, "Target filter", hint="drop proxies blocked on sites you care about")
     from .filter import DEFAULT_TARGETS
 
     keys = [s.name for s in DEFAULT_TARGETS]
@@ -247,6 +309,9 @@ def run_wizard(console: Console, *, default_out_dir: Path | None = None) -> dict
         return {"__quit__": True}
 
     protocols = _prompt_protocols(console)
+    providers: list[str] | None = None
+    if action in ("run", "scrape"):
+        providers = _prompt_providers(console, protocols)
     formats = _prompt_formats(console)
     preset_name, preset_vals = _prompt_preset(console)
     use_filter = False
@@ -254,20 +319,28 @@ def run_wizard(console: Console, *, default_out_dir: Path | None = None) -> dict
     input_file: Path | None = None
     if action in ("run", "scrape"):
         use_filter, filter_targets = _prompt_filter(console)
+    enrich = False
+    if action in ("run", "check"):
+        enrich = Confirm.ask(
+            "[bold]>[/] tag anonymity + country (slower, extra requests)?",
+            default=False,
+        )
     if action == "check":
         input_file = _prompt_input_file(console)
         if input_file is None:
             return {"__quit__": True}
 
-    out_dir_default = default_out_dir or Path(".")
+    out_dir_default = default_out_dir if default_out_dir is not None else Path(".")
     plan = {
-        "Action":       {"run": "scrape + validate", "scrape": "scrape only", "check": "validate file"}[action],
-        "Protocols":    ", ".join(p.value for p in protocols),
-        "Output":       ", ".join(formats) or "txt",
-        "Preset":       f"{preset_name} (timeout {preset_vals['timeout']}s, max ping {preset_vals['max_latency_ms']:.0f}ms)",
-        "Concurrency":  f"{preset_vals['concurrency']} threads",
-        "Filter":       ", ".join(filter_targets) if use_filter else "off",
-        "Output dir":   str(out_dir_default),
+        "Action": {"run": "scrape + validate", "scrape": "scrape only", "check": "validate file"}[action],
+        "Protocols": ", ".join(p.value for p in protocols),
+        "Providers": ", ".join(providers) if providers else "all",
+        "Output": ", ".join(formats) or "txt",
+        "Preset": f"{preset_name} (timeout {preset_vals['timeout']}s, max ping {preset_vals['max_latency_ms']:.0f}ms)",
+        "Concurrency": f"{preset_vals['concurrency']} threads",
+        "Filter": ", ".join(filter_targets) if use_filter else "off",
+        "Enrich": "anonymity + country" if enrich else "off",
+        "Output dir": str(out_dir_default),
     }
     if action == "check":
         plan["Input file"] = str(input_file)
@@ -279,16 +352,18 @@ def run_wizard(console: Console, *, default_out_dir: Path | None = None) -> dict
         return {"__quit__": True}
 
     return {
-        "action":         action,
-        "protocols":      protocols,
-        "formats":        formats,
-        "preset_name":    preset_name,
-        "preset_values":  preset_vals,
-        "extra_sources":  True,  # always include HTML scrapers now
-        "use_filter":     use_filter,
+        "action": action,
+        "protocols": protocols,
+        "providers": providers,
+        "formats": formats,
+        "preset_name": preset_name,
+        "preset_values": preset_vals,
+        "extra_sources": False,
+        "use_filter": use_filter,
         "filter_targets": filter_targets,
-        "input_file":     input_file,
-        "out_dir":        out_dir_default,
+        "enrich": enrich,
+        "input_file": input_file,
+        "out_dir": out_dir_default,
     }
 
 
@@ -308,5 +383,7 @@ def wizard_to_namespace(plan: dict) -> argparse.Namespace:
     ns.retries = None
     ns.concurrency = plan["preset_values"]["concurrency"]
     ns.input_file = plan["input_file"]
-    ns.enrich = False
+    ns.enrich = bool(plan.get("enrich", False))
+    ns.providers = plan.get("providers")
+    ns.filter_targets = plan.get("filter_targets", []) if plan.get("use_filter") else []
     return ns

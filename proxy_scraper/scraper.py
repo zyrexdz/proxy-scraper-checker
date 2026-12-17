@@ -9,8 +9,8 @@ auto-skipped on subsequent runs.
 from __future__ import annotations
 
 import asyncio
-import random
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from itertools import cycle
 
 import aiohttp
 
@@ -18,8 +18,6 @@ from .parser import Proxy, parse
 from .protocols import Protocol
 from .sources import Source, SourceHealthBook
 
-# Realistic User-Agents. Picked from the latest stable browser versions
-# known at release time; rotated to reduce per-source fingerprinting.
 _USER_AGENTS: tuple[str, ...] = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
@@ -29,9 +27,11 @@ _USER_AGENTS: tuple[str, ...] = (
 )
 
 
+_ua_cycle = cycle(_USER_AGENTS)
+
+
 def _pick_headers(source: Source) -> dict[str, str]:
-    """Build request headers, fanning the User-Agent to reduce per-source fingerprinting."""
-    base = {"User-Agent": random.choice(_USER_AGENTS)}
+    base = {"User-Agent": next(_ua_cycle)}
     base.update(source.headers)
     return base
 
@@ -56,9 +56,7 @@ async def _fetch_one(
                 health.record_failure(source)
                 return set()
             text = await resp.text(errors="ignore")
-    except (asyncio.TimeoutError, aiohttp.ClientError, Exception):
-        # All error classes — failures are recorded but never raised, so
-        # one bad source never blocks the rest of the run.
+    except (asyncio.TimeoutError, aiohttp.ClientError):
         health.record_failure(source)
         return set()
 
@@ -70,8 +68,6 @@ async def _fetch_one(
     if parsed:
         health.record_success(source, count=len(parsed))
     else:
-        # Got a response but no proxies — counts as a "soft" failure for
-        # health purposes (likely the source changed format).
         health.record_failure(source)
     return parsed
 
@@ -82,26 +78,32 @@ async def scrape(
     concurrency: int = 50,
     timeout: float = 15.0,
     health: SourceHealthBook | None = None,
+    progress_cb: Callable[[int, int, int], None] | None = None,
 ) -> dict[Protocol, set[Proxy]]:
-    """Fetch and parse all sources in parallel.
-
-    Returns a mapping of protocol -> set of proxies (already deduplicated
-    across all sources for that protocol).
-    """
     sources = tuple(sources)
     if not sources:
         return {}
 
     health = health or SourceHealthBook(auto_load=False)
     out: dict[Protocol, set[Proxy]] = {}
+    total = len(sources)
+    completed = 0
+    lock = asyncio.Lock()
 
     connector = aiohttp.TCPConnector(limit=concurrency, ttl_dns_cache=300, ssl=False)
     async with aiohttp.ClientSession(connector=connector) as session:
         sem = asyncio.Semaphore(concurrency)
 
         async def run(src: Source) -> set[Proxy]:
+            nonlocal completed
             async with sem:
-                return await _fetch_one(session, src, timeout=timeout, health=health)
+                proxies = await _fetch_one(session, src, timeout=timeout, health=health)
+            async with lock:
+                completed += 1
+                if progress_cb is not None:
+                    found = sum(len(v) for v in out.values()) + len(proxies)
+                    progress_cb(completed, total, found)
+            return proxies
 
         tasks = [asyncio.create_task(run(s)) for s in sources]
         results = await asyncio.gather(*tasks, return_exceptions=False)

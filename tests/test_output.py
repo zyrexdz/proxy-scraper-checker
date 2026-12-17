@@ -56,7 +56,7 @@ def test_write_txt_url_uses_scheme(tmp_path: Path) -> None:
     for p in paths:
         content = p.read_text(encoding="utf-8").strip().splitlines()
         if p.name.startswith("working_socks5_"):
-            assert "socks5h://user:pass@5.6.7.8:1080" in content
+            assert "socks5://user:pass@5.6.7.8:1080" in content
 
 
 def test_write_json_includes_metadata(tmp_path: Path) -> None:

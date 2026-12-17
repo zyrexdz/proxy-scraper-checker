@@ -11,7 +11,7 @@ the working set out in formats ready for whatever you run next.
 
 ## What it does
 
-1. **Pulls** proxies from 150 live APIs and GitHub lists (HTTP, HTTPS,
+1. **Pulls** proxies from 115 live APIs and GitHub lists (HTTP, HTTPS,
    SOCKS4, SOCKS5 — with auth where supported).
 2. **Checks** each one through a 2-sample latency test against 5 judge
    servers, throwing out anything too slow or too flaky.
@@ -80,7 +80,8 @@ macOS 13.
 
 ### The wizard
 
-Run `python main.py` with no flags and you'll get a 4-step wizard:
+Run `python main.py` with no flags and you'll get a step-by-step wizard
+with live previews:
 
 ```
 What next?
@@ -90,12 +91,17 @@ What next?
   4  Quit
 
 Protocols          HTTP, SOCKS4, SOCKS5 (toggle with 1,2,3)
+Providers          pick only the providers you want, see bar charts of
+                   how many proxies each one has and an animated estimate
 Output formats     txt / txt-url / json / csv / combined
 Quality preset     ULTIMATE, BALANCED, RECOMMENDED, CATCH-ALL
 Target filter      Drop proxies banned on Cloudflare, Discord, etc.
+Enrich             Tag anonymity + country (optional, slower)
 ```
 
 Answer each one (or just press Enter for the default), then say `y` to run.
+Picking only some providers shows an animated count of how many proxies
+you can expect from that selection.
 
 ### Common commands
 
@@ -112,8 +118,13 @@ python main.py --protocol http --preset ultimate -f txt-url
 # Re-validate a list you already have.
 python main.py proxies.txt --non-interactive
 
-# Include the experimental HTML scrapers (slower, more hits).
-python main.py --extra-sources
+# Only scrape some providers (comma names, wildcards, or "all").
+python main.py --providers monosans,proxifly
+python main.py --providers "prox*"
+
+# See every provider, its source count and last-known proxy count.
+python main.py --list-providers
+
 ```
 
 ### Use it as a Python library
@@ -200,23 +211,28 @@ plain one-line-per-update progress — no broken escape codes.
 
 ## Where the proxies come from
 
-74 HTTP + 35 SOCKS4 + 41 SOCKS5 = 150 standard sources (158 if you opt in
-to the experimental HTML scrapers via `--extra-sources`).
+58 HTTP + 26 SOCKS4 + 31 SOCKS5 = 115 sources (all verified live; dead
+entries removed)
+
 
 Mix of:
 - **APIs** — Proxyscrape v2/v4, OpenProxy, Geonode, Proxifly, PubProxy,
   Imtaqin, Proxyscan
 - **GitHub lists** — TheSpeedX, monosans, ShiftyTR, Clarketm, roosterkid,
   vakhov, zevtyardt, prxchk, ALIILAPRO, hookzof, jetkai, proxy4parsing,
-  proxifly, VPSLabCloud, adasd223, dpangestuw, r00tee, gfpcom, mmpx12,
+  proxifly, VPSLabCloud, adasd223, dpangestuw, mmpx12,
   iplocate, hproxy-com, SoliSpirit, databay-labs, ProxyScrape,
-  proxygenerator1, vmheaven, xyzs996, elliottophellia, ClearProxy,
-  openproxyhub, rix4uni, Thordata, saisuiu
+  proxygenerator1, vmheaven, xyzs996, rix4uni
+
+Sources are grouped into **providers** (`proxifly`, `monosans`,
+`proxyscrape`, `thespeedx`, ...). Run `python main.py --list-providers` to
+see every provider with its source count, protocols and last-known proxy
+count, or pass `--providers` to scrape only what you pick.
 
 Each source's success / failure history is persisted to
 `sources_health.json`. Sources that fail 5 times in a row are auto-skipped
-on the next run, so dead endpoints stop slowing you down without you
-having to maintain the list.
+for 12 hours, so dead endpoints stop slowing you down without you having
+to maintain the list.
 
 ---
 
@@ -242,6 +258,9 @@ out_dir = "./output"
 [filter]
 enabled = true
 targets = ["Cloudflare", "Discord"]
+
+[sources]
+providers = ["monosans", "proxifly"]   # empty or omitted = all providers
 ```
 
 Or via environment variables (`ZPS_` prefix):
@@ -274,7 +293,7 @@ gets stored.
 
 ```bash
 pip install -e ".[dev]"
-pytest             # 61 tests, no network required
+pytest             # 79 tests, no network required
 ruff check .
 mypy proxy_scraper
 ```
