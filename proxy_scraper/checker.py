@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import socket
+import struct
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -30,6 +32,7 @@ JUDGES: tuple[str, ...] = (
 SAMPLES_PER_CHECK: int = 2
 LATENCY_VARIANCE_MULTIPLIER: float = 2.5
 LATENCY_VARIANCE_FLOOR_MS: float = 150.0
+JUDGE_ATTEMPT_TIMEOUT: float = 1.5
 INF = float("inf")
 T = TypeVar("T")
 
@@ -141,7 +144,10 @@ async def _check_proxy(
                 remaining = deadline - time.monotonic()
                 if remaining <= 0.05:
                     break
-                elapsed = await _sample_judge(proxy, protocol, judge_url, timeout=remaining, session=session)
+                attempt_timeout = min(JUDGE_ATTEMPT_TIMEOUT, remaining)
+                elapsed = await _sample_judge(
+                    proxy, protocol, judge_url, timeout=attempt_timeout, session=session
+                )
                 if elapsed == INF:
                     break
                 samples.append(elapsed)
@@ -209,22 +215,31 @@ async def _run_pool(
     return results
 
 
+_RESET_CLOSE = struct.pack("hh", 1, 0)
+
+
 async def tcp_reachable(proxy: Proxy, timeout: float) -> bool:
+    family = socket.AF_INET6 if ":" in proxy.ip else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    sock.setblocking(False)
+    with contextlib.suppress(OSError):
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, _RESET_CLOSE)
+    loop = asyncio.get_running_loop()
     try:
-        _, writer = await asyncio.wait_for(asyncio.open_connection(proxy.ip, proxy.port), timeout)
+        await asyncio.wait_for(loop.sock_connect(sock, (proxy.ip, proxy.port)), timeout)
     except (OSError, asyncio.TimeoutError, ValueError):
         return False
-    writer.close()
-    with contextlib.suppress(OSError):
-        await writer.wait_closed()
+    finally:
+        with contextlib.suppress(OSError):
+            sock.close()
     return True
 
 
 async def prefilter(
     proxies: dict[Protocol, set[Proxy]],
     *,
-    concurrency: int = 1200,
-    timeout: float = 0.8,
+    concurrency: int = 3000,
+    timeout: float = 0.7,
     progress_cb: Callable[[int, int, int], None] | None = None,
 ) -> dict[Protocol, set[Proxy]]:
     unique: dict[tuple[str, int], Proxy] = {}

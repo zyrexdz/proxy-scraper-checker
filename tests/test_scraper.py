@@ -128,3 +128,34 @@ async def test_check_all_rejects_slow_flaky_proxy(monkeypatch) -> None:
 
     r = await _check_proxy(Proxy("1.2.3.4", 80), Protocol.HTTP, timeout=10.0, retries=2)
     assert r.ok is False
+
+
+async def test_check_proxy_fails_over_when_first_judge_times_out(monkeypatch) -> None:
+    """A dead or slow judge must not kill a proxy that works on another judge."""
+    calls: list[str] = []
+
+    async def stub(proxy, protocol, judge_url, *, timeout, **kwargs):
+        calls.append(judge_url)
+        if "checkip.amazonaws.com" in judge_url:
+            return float("inf")
+        return 120.0
+
+    monkeypatch.setattr("proxy_scraper.checker._sample_judge", stub)
+    from proxy_scraper.checker import _check_proxy
+
+    r = await _check_proxy(
+        Proxy("1.2.3.4", 80), Protocol.HTTP, timeout=6.0, retries=2, judge_offset=1
+    )
+    assert r.ok is True
+    assert len(calls) >= 2
+
+
+async def test_check_proxy_gives_up_after_budget(monkeypatch) -> None:
+    async def stub(proxy, protocol, judge_url, *, timeout, **kwargs):
+        return float("inf")
+
+    monkeypatch.setattr("proxy_scraper.checker._sample_judge", stub)
+    from proxy_scraper.checker import _check_proxy
+
+    r = await _check_proxy(Proxy("1.2.3.4", 80), Protocol.HTTP, timeout=1.0, retries=2)
+    assert r.ok is False

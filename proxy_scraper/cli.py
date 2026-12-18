@@ -243,7 +243,7 @@ async def _do_check(
         def on_prefilter(done: int, _total: int, alive: int) -> None:
             pre.update(done, extra=f"{alive:,} reachable")
 
-        scraped = await prefilter(scraped, concurrency=1500, timeout=0.7, progress_cb=on_prefilter)
+        scraped = await prefilter(scraped, concurrency=3000, timeout=0.7, progress_cb=on_prefilter)
         pre.finish(f"{sum(len(v) for v in scraped.values()):,} of {total_in:,} proxies have an open port")
         flat = [(p, proto) for proto in sorted(scraped) for p in scraped[proto]]
         if not flat:
@@ -278,13 +278,18 @@ async def _do_check(
             sources_total=sum(len(v) for v in scraped.values()),
         )
         runner.dashboard.set_phase("validating")
+        live = {"checked": 0, "ok": 0}
 
         async def check_with_events():
+            def on_ok(result: CheckResult) -> None:
+                live["checked"] += 1
+                if result.ok and result.latency_ms <= max_latency_ms:
+                    live["ok"] += 1
+                if on_result is not None:
+                    on_result(result)
+
             def on_update(done: int, _total: int) -> None:
-                runner.dashboard.update(
-                    checked=done,
-                    working=runner.dashboard._working,
-                )
+                runner.dashboard.update(checked=done, working=live["ok"])
 
             out = await check_all(
                 scraped,
@@ -292,7 +297,7 @@ async def _do_check(
                 timeout=timeout,
                 retries=retries,
                 progress_cb=on_update,
-                on_result=on_result,
+                on_result=on_ok,
             )
             tui_results = _ok_within_latency(out, max_latency_ms)
             runner.dashboard.update(
@@ -312,16 +317,24 @@ async def _do_check(
     dashboard.start()
 
     results: list[CheckResult] = []
+    live = {"checked": 0, "ok": 0}
 
     async def run_check() -> list[CheckResult]:
         nonlocal results
+
+        def on_ok(result: CheckResult) -> None:
+            live["checked"] += 1
+            if result.ok and result.latency_ms <= max_latency_ms:
+                live["ok"] += 1
+            if on_result is not None:
+                on_result(result)
+
         out = await check_all(
             scraped,
             concurrency=concurrency,
             timeout=timeout,
             retries=retries,
-            progress_cb=None,
-            on_result=on_result,
+            on_result=on_ok,
         )
         results = out
         return out
@@ -329,13 +342,11 @@ async def _do_check(
     task = asyncio.create_task(run_check())
 
     while not task.done():
-        ok_count = sum(1 for r in results if r.ok)
-        dashboard.update(checked=len(results), working=ok_count)
+        dashboard.update(checked=live["checked"], working=live["ok"])
         await asyncio.sleep(0.1)
     results = await task
-    dashboard.update(checked=len(results), working=sum(1 for r in results if r.ok))
-
     filtered = _ok_within_latency(results, max_latency_ms)
+    dashboard.update(checked=len(results), working=len(filtered))
     dashboard.finish(total_working=len(filtered))
     return filtered
 
