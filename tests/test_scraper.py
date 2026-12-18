@@ -220,3 +220,20 @@ async def test_retries_caps_judge_attempts(monkeypatch) -> None:
     r = await _check_proxy(Proxy("1.2.3.4", 80), Protocol.HTTP, timeout=10.0, retries=2)
     assert r.ok is False
     assert calls == 3
+
+
+async def test_https_mitm_rejected(monkeypatch) -> None:
+    """A proxy that fails verified HTTPS (TLS interception) must not be ok."""
+    from proxy_scraper import checker as checker_mod
+    from proxy_scraper.checker import _check_proxy
+
+    async def fake_judge(proxy, protocol, judge_url, *, timeout, **kwargs):
+        return 80.0
+
+    async def fake_https(proxy, protocol, *, timeout, session=None):
+        return False
+
+    monkeypatch.setattr(checker_mod, "_sample_judge", fake_judge)
+    monkeypatch.setattr(checker_mod, "_verify_https", fake_https)
+    r = await _check_proxy(Proxy("1.2.3.4", 80), Protocol.HTTP, timeout=5.0, retries=2)
+    assert r.ok is False

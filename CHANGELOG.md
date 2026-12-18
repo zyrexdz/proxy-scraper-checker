@@ -3,6 +3,17 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.4.4] - 2026-12-18
+
+### Fixed
+- Proxies that break HTTPS are no longer saved. Many free "proxies" intercept
+  TLS: they answer plain HTTP with their own address but every HTTPS request
+  through them fails with a certificate error (or is served by the interceptor).
+  The checker now requires one normal HTTPS request with a valid certificate to
+  succeed and report the proxy's own address. Re-checking the 121 proxies from
+  the last run left 4. A fresh 5,000 open-port sample had 0, which matches the
+  low quality of these lists.
+
 ## [3.4.3] - 2026-12-18
 
 ### Fixed

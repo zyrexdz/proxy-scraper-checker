@@ -176,9 +176,13 @@ Or set environment variables that start with `ZPS_`, like
 1. Every address found is checked to see if something is actually listening
    on that port. Dead ones are dropped right away.
 2. The rest are sent through public "what is my IP" pages. Two speed
-   measurements are taken. If the answer is not a real IP address, or the
-   proxy is slow or jumps around, it is thrown out.
-3. Optionally each working proxy gets its country and anonymity level.
+   measurements are taken. If the answer is not a real IP address, if it
+   matches your own address, or if it is a Cloudflare address, the proxy is
+   thrown out.
+3. Each proxy that gets this far must also make a normal HTTPS request with
+   a valid certificate. Many free proxies intercept HTTPS and break it. Those
+   are thrown out too.
+4. Optionally each working proxy gets its country and anonymity level.
 
 Sources that keep failing are remembered in `sources_health.json` and
 skipped for 12 hours. `--reset-health` wipes that memory.

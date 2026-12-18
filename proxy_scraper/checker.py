@@ -62,6 +62,7 @@ SAMPLES_PER_CHECK: int = 2
 LATENCY_VARIANCE_MULTIPLIER: float = 2.5
 LATENCY_VARIANCE_FLOOR_MS: float = 150.0
 JUDGE_ATTEMPT_TIMEOUT: float = 1.5
+HTTPS_TIMEOUT: float = 4.0
 INF = float("inf")
 T = TypeVar("T")
 
@@ -202,6 +203,46 @@ async def _sample_judge(
     return (time.perf_counter() - start) * 1000.0
 
 
+HTTPS_JUDGE = "https://api.ipify.org"
+
+
+async def _verify_https(
+    proxy: Proxy,
+    protocol: Protocol,
+    *,
+    timeout: float,
+    session: aiohttp.ClientSession | None = None,
+) -> bool:
+    """Confirm the proxy tunnels HTTPS end to end with a valid certificate.
+
+    Many free "proxies" intercept TLS and present their own certificate.
+    They pass a plain HTTP check but break every HTTPS request you make
+    through them. A real proxy passes a normal verified HTTPS request and
+    reports its own address.
+    """
+    own_session = session is None
+    active_session: aiohttp.ClientSession = session if session is not None else _session_for(proxy, protocol)
+    request_kwargs: dict = {}
+    if protocol == Protocol.HTTP:
+        request_kwargs["proxy"] = proxy_url(proxy, protocol)
+    try:
+        async with active_session.get(
+            HTTPS_JUDGE,
+            timeout=aiohttp.ClientTimeout(total=timeout, connect=min(3.0, timeout)),
+            allow_redirects=False,
+            **request_kwargs,
+        ) as resp:
+            if resp.status != 200:
+                return False
+            body = await resp.read()
+            return _is_ip(body) and body.decode("ascii", "ignore").strip() == proxy.ip
+    except (asyncio.TimeoutError, aiohttp.ClientError, OSError, ValueError):
+        return False
+    finally:
+        if own_session:
+            await active_session.close()
+
+
 async def _check_proxy(
     proxy: Proxy,
     protocol: Protocol,
@@ -249,6 +290,10 @@ async def _check_proxy(
 
     if not samples:
         return CheckResult(proxy=proxy, protocol=protocol, ok=False)
+
+    https_budget = max(1.0, deadline - time.monotonic())
+    if not await _verify_https(proxy, protocol, timeout=min(HTTPS_TIMEOUT, https_budget), session=session):
+        return CheckResult(proxy=proxy, protocol=protocol, ok=False, samples_ms=tuple(samples))
 
     best = min(samples)
     worst = max(samples)
