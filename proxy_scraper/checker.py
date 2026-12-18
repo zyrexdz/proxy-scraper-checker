@@ -88,9 +88,10 @@ async def own_ips(*, timeout: float = 5.0, refresh: bool = False) -> set[str]:
     found: set[str] = set()
     for url in _OWN_IP_URLS:
         try:
-            async with aiohttp.ClientSession() as session, session.get(
-                url, timeout=aiohttp.ClientTimeout(total=timeout), allow_redirects=False
-            ) as resp:
+            async with (
+                aiohttp.ClientSession() as session,
+                session.get(url, timeout=aiohttp.ClientTimeout(total=timeout), allow_redirects=False) as resp,
+            ):
                 if resp.status != 200:
                     continue
                 raw = await resp.read()
@@ -209,13 +210,17 @@ async def _check_proxy(
     retries: int,
     judge_offset: int = 0,
     reject_ips: set[str] | None = None,
+    shared_session: aiohttp.ClientSession | None = None,
 ) -> CheckResult:
     samples: list[float] = []
-    session = _session_for(proxy, protocol)
+    own_session = shared_session is None
+    session = shared_session if shared_session is not None else _session_for(proxy, protocol)
     deadline = time.monotonic() + timeout
+    max_attempts = max(2, retries + 1)
+    attempts = 0
     try:
         for judge_index in range(len(JUDGES)):
-            if len(samples) >= SAMPLES_PER_CHECK:
+            if len(samples) >= SAMPLES_PER_CHECK or attempts >= max_attempts:
                 break
             remaining = deadline - time.monotonic()
             if remaining <= 0.05:
@@ -223,9 +228,10 @@ async def _check_proxy(
             judge_url = JUDGES[(judge_offset + judge_index) % len(JUDGES)]
             for _ in range(SAMPLES_PER_CHECK - len(samples)):
                 remaining = deadline - time.monotonic()
-                if remaining <= 0.05:
+                if remaining <= 0.05 or attempts >= max_attempts:
                     break
                 attempt_timeout = min(JUDGE_ATTEMPT_TIMEOUT, remaining)
+                attempts += 1
                 elapsed = await _sample_judge(
                     proxy,
                     protocol,
@@ -238,7 +244,8 @@ async def _check_proxy(
                     break
                 samples.append(elapsed)
     finally:
-        await session.close()
+        if own_session:
+            await session.close()
 
     if not samples:
         return CheckResult(proxy=proxy, protocol=protocol, ok=False)
@@ -375,6 +382,11 @@ async def check_all(
 
     reject = reject_ips if reject_ips is not None else await own_ips()
 
+    shared: aiohttp.ClientSession | None = None
+    if any(protocol == Protocol.HTTP for _proxy, protocol in work):
+        connector = aiohttp.TCPConnector(limit=max(100, concurrency * 2), force_close=True)
+        shared = aiohttp.ClientSession(connector=connector, timeout=aiohttp.ClientTimeout(total=None))
+
     async def handler(item: tuple[Proxy, Protocol], index: int) -> CheckResult:
         proxy, protocol = item
         return await _check_proxy(
@@ -384,11 +396,16 @@ async def check_all(
             retries=retries,
             judge_offset=index,
             reject_ips=reject,
+            shared_session=shared if protocol == Protocol.HTTP else None,
         )
 
-    return await _run_pool(
-        work, handler, concurrency=concurrency, progress_cb=progress_cb, on_result=on_result
-    )
+    try:
+        return await _run_pool(
+            work, handler, concurrency=concurrency, progress_cb=progress_cb, on_result=on_result
+        )
+    finally:
+        if shared is not None:
+            await shared.close()
 
 
 async def enrich_results(

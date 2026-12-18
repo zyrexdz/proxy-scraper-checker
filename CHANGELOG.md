@@ -3,6 +3,19 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.4.3] - 2026-12-18
+
+### Fixed
+- Speed: the "Tries" setting was never used, so every dead proxy burned the
+  whole 6 second timeout cycling through seven judges. A proxy now stops
+  after retries+1 tries (each at most 1.5 seconds). Measured on a live
+  sample: 300 -> 800 concurrent checks take it from about 85 to 150 checks
+  per second, and with one try up to 300 per second.
+- One shared HTTP connection pool instead of a fresh one per proxy.
+- Default concurrency raised to 800 for every preset (600 for catch-all), so
+  the check phase no longer sits idle behind slow proxies.
+- The live counter shows checks per second instead of per minute.
+
 ## [3.4.2] - 2026-12-18
 
 ### Fixed

@@ -131,13 +131,13 @@ class SimpleDashboard:
     def _print(self) -> None:
         pct = (self._checked / self.total * 100) if self.total else 0.0
         elapsed = time.time() - self._start if self._start else 0.0
-        cpm = self._checked / max(elapsed, 1e-6) * 60.0
+        rate = self._checked / max(elapsed, 1e-6)
         hit = (self._working / self._checked * 100) if self._checked else 0.0
         filled = int(30 * pct / 100)
         bar = "[" + "=" * filled + " " * (30 - filled) + "]"
         line = (
             f"  {bar} {pct:5.1f}%  {self._checked:,}/{self.total:,}  "
-            f"working={self._working:,}  hit={hit:.1f}%  cpm={cpm:,.0f}  {elapsed:5.1f}s"
+            f"working={self._working:,}  hit={hit:.1f}%  {rate:,.0f}/s  {elapsed:5.1f}s"
         )
         if self._tty:
             pad = max(0, self._last_len - len(line))
@@ -200,7 +200,7 @@ class RichTUIDashboard:
     def render(self) -> Layout:
         pct = (self._checked / self.total * 100) if self.total else 0.0
         elapsed = max(time.time() - self._started_at, 1e-6)
-        cpm = self._checked / elapsed * 60.0
+        rate = self._checked / elapsed
         hit = (self._working / self._checked * 100) if self._checked else 0.0
 
         layout = Layout()
@@ -215,7 +215,7 @@ class RichTUIDashboard:
         header.append("  ZYRE", style=f"bold {GREEN}")
         header.append("  validating  ", style=MUTED)
         header.append(self.label, style=WHITE)
-        header.append(f"  {cpm:,.0f}/min", style=theme.AMBER)
+        header.append(f"  {rate:,.0f}/s", style=theme.AMBER)
         layout["header"].update(Panel(header, box=theme.ROUNDED, border_style=GREEN))
 
         left = Text()

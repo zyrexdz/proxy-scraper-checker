@@ -208,10 +208,10 @@ def _pick_preset(console: Console, state: _State) -> None:
         state.preset_values = dict(PRESETS[chosen])
         return
     state.preset_name = "custom"
-    threads = IntPrompt.ask("threads", default=250)
+    threads = IntPrompt.ask("threads", default=800)
     timeout = FloatPrompt.ask("timeout per check in seconds", default=8.0)
     max_ping = FloatPrompt.ask("max ping in ms", default=5000.0)
-    retries = IntPrompt.ask("retries", default=2)
+    retries = IntPrompt.ask("tries (each one is 1.5s max)", default=2)
     state.preset_values = {
         "timeout": timeout,
         "max_latency_ms": max_ping,

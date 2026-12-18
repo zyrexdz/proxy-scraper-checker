@@ -46,10 +46,10 @@ from .utils import raise_fd_limit_windows, run_async
 # Quality presets - exposed as CLI choices for ``--preset``.
 
 PRESETS = {
-    "ultimate": dict(timeout=3.0, max_latency_ms=1500.0, retries=1, concurrency=400),
-    "balanced": dict(timeout=6.0, max_latency_ms=3500.0, retries=2, concurrency=300),
-    "recommended": dict(timeout=8.0, max_latency_ms=6000.0, retries=3, concurrency=250),
-    "catch-all": dict(timeout=15.0, max_latency_ms=12000.0, retries=3, concurrency=150),
+    "ultimate": dict(timeout=3.0, max_latency_ms=1500.0, retries=1, concurrency=800),
+    "balanced": dict(timeout=6.0, max_latency_ms=3500.0, retries=2, concurrency=800),
+    "recommended": dict(timeout=8.0, max_latency_ms=6000.0, retries=3, concurrency=800),
+    "catch-all": dict(timeout=15.0, max_latency_ms=12000.0, retries=3, concurrency=600),
 }
 
 

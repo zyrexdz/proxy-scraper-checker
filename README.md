@@ -132,6 +132,8 @@ python main.py --enrich                          # add country and anonymity
 | `recommended` | 8s | 6000ms | 3 |
 | `catch-all` | 15s | 12000ms | 3 |
 
+A try is up to 1.5 seconds on one judge. A dead proxy stops after the number of tries shown, instead of burning the whole wait time.
+
 You can change any number yourself:
 `--timeout 4 --max-latency 5000 --retries 2 --concurrency 400`.
 

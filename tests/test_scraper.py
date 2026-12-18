@@ -203,3 +203,20 @@ async def test_sample_judge_rejects_own_ip_reply(monkeypatch) -> None:
         reject_ips={"9.9.9.9"},
     )
     assert other != float("inf")
+
+
+async def test_retries_caps_judge_attempts(monkeypatch) -> None:
+    """A failing proxy stops after retries+1 attempts, not the whole timeout."""
+    calls = 0
+
+    async def stub(proxy, protocol, judge_url, *, timeout, **kwargs):
+        nonlocal calls
+        calls += 1
+        return float("inf")
+
+    monkeypatch.setattr("proxy_scraper.checker._sample_judge", stub)
+    from proxy_scraper.checker import _check_proxy
+
+    r = await _check_proxy(Proxy("1.2.3.4", 80), Protocol.HTTP, timeout=10.0, retries=2)
+    assert r.ok is False
+    assert calls == 3
