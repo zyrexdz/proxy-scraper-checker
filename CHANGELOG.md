@@ -3,6 +3,19 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.4.1] - 2026-12-18
+
+### Fixed
+- Live dashboard working count and hit rate now update during the check.
+  They were stuck at 0 because the TUI fed its own value back to itself and
+  the plain dashboard only read results after the run ended.
+- One slow or blocked judge no longer rejects a healthy proxy. Each judge
+  attempt is capped at 1.5 seconds and the check moves on to the next judge.
+  Live sample: 120 working vs 104 before.
+- Port check is about 2.3x faster: raw non-blocking sockets closed with a
+  reset avoid filling Windows TIME_WAIT ports (about 3400/s at 3000
+  concurrent, was about 1450/s at 1500).
+
 ## [3.4.0] - 2026-12-18
 
 ### Added
