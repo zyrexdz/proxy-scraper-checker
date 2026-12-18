@@ -6,7 +6,7 @@ See README.md for usage and CLI examples.
 
 from __future__ import annotations
 
-__version__ = "3.4.1"
+__version__ = "3.4.2"
 __author__ = "zyrexdz"
 
 __all__ = ["__version__"]

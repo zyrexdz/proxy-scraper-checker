@@ -3,6 +3,19 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.4.2] - 2026-12-18
+
+### Fixed
+- Fake "proxies" are no longer saved. Many entries are actually Cloudflare
+  edge servers on port 80 that answer the check themselves and report the
+  user's own IP (or a Cloudflare address) instead of a real proxy exit. The
+  checker now fetches our own IPv4 and IPv6 once and rejects any reply equal
+  to them or inside Cloudflare's published ranges. Re-checking 300 entries
+  from a list that reported 1,567 working left 27 that really work.
+
+### Changed
+- Port check faster (3.4.1), judge attempt capped, live working counter fixed.
+
 ## [3.4.1] - 2026-12-18
 
 ### Fixed
