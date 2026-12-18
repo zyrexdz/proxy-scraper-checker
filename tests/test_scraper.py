@@ -159,3 +159,47 @@ async def test_check_proxy_gives_up_after_budget(monkeypatch) -> None:
 
     r = await _check_proxy(Proxy("1.2.3.4", 80), Protocol.HTTP, timeout=1.0, retries=2)
     assert r.ok is False
+
+
+async def test_sample_judge_rejects_own_ip_reply(monkeypatch) -> None:
+    """A judge reply equal to our own IP means the proxy is not proxying."""
+
+    class FakeResp:
+        status = 200
+
+        async def read(self):
+            return b"188.24.198.78"
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class FakeSession:
+        def get(self, *args, **kwargs):
+            return FakeResp()
+
+        async def close(self):
+            return None
+
+    monkeypatch.setattr("proxy_scraper.checker._session_for", lambda proxy, protocol: FakeSession())
+    from proxy_scraper.checker import _sample_judge
+
+    elapsed = await _sample_judge(
+        Proxy("1.2.3.4", 80),
+        Protocol.HTTP,
+        "http://api.ipify.org",
+        timeout=2.0,
+        reject_ips={"188.24.198.78"},
+    )
+    assert elapsed == float("inf")
+
+    other = await _sample_judge(
+        Proxy("1.2.3.4", 80),
+        Protocol.HTTP,
+        "http://api.ipify.org",
+        timeout=2.0,
+        reject_ips={"9.9.9.9"},
+    )
+    assert other != float("inf")

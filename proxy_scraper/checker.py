@@ -7,7 +7,7 @@ import struct
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from ipaddress import ip_address
+from ipaddress import ip_address, ip_network
 from typing import Callable, TypeVar
 
 import aiohttp
@@ -29,12 +29,78 @@ JUDGES: tuple[str, ...] = (
     "http://ident.me",
 )
 
+# Cloudflare edge ranges (https://www.cloudflare.com/ips). Free "proxies" that
+# land on one of these are not proxies at all: the edge answers the request
+# itself and reports either our own IP or a Cloudflare address. Reject them.
+_CDN_RANGES: tuple[str, ...] = (
+    "173.245.48.0/20",
+    "103.21.244.0/22",
+    "103.22.200.0/22",
+    "103.31.4.0/22",
+    "141.101.64.0/18",
+    "108.162.192.0/18",
+    "190.93.240.0/20",
+    "188.114.96.0/20",
+    "197.234.240.0/22",
+    "198.41.128.0/17",
+    "162.158.0.0/15",
+    "104.16.0.0/13",
+    "104.24.0.0/14",
+    "172.64.0.0/13",
+    "131.0.72.0/22",
+    "2400:cb00::/32",
+    "2606:4700::/32",
+    "2803:f800::/32",
+    "2405:b500::/32",
+    "2405:8100::/32",
+    "2a06:98c0::/29",
+    "2c0f:f248::/32",
+)
+_CDN_NETS = tuple(ip_network(cidr) for cidr in _CDN_RANGES)
+
 SAMPLES_PER_CHECK: int = 2
 LATENCY_VARIANCE_MULTIPLIER: float = 2.5
 LATENCY_VARIANCE_FLOOR_MS: float = 150.0
 JUDGE_ATTEMPT_TIMEOUT: float = 1.5
 INF = float("inf")
 T = TypeVar("T")
+
+_OWN_IP_URLS: tuple[str, ...] = (
+    "http://api.ipify.org",
+    "http://checkip.amazonaws.com",
+    "http://ifconfig.me/ip",
+    "http://icanhazip.com",
+)
+_own_ips: set[str] | None = None
+
+
+async def own_ips(*, timeout: float = 5.0, refresh: bool = False) -> set[str]:
+    """Return every public IP this machine answers with, fetched once.
+
+    Judges split between IPv4 and IPv6 (ipify returns IPv4 while ifconfig.me
+    and icanhazip.com answer with IPv6). A proxy that echoes back any of our
+    own addresses is not proxying at all: it is a CDN edge or a hijacker
+    answering on its own. Reject every one of them.
+    """
+    global _own_ips
+    if _own_ips is not None and not refresh:
+        return _own_ips
+    found: set[str] = set()
+    for url in _OWN_IP_URLS:
+        try:
+            async with aiohttp.ClientSession() as session, session.get(
+                url, timeout=aiohttp.ClientTimeout(total=timeout), allow_redirects=False
+            ) as resp:
+                if resp.status != 200:
+                    continue
+                raw = await resp.read()
+                if _is_ip(raw):
+                    found.add(raw.decode("ascii", "ignore").strip())
+        except (asyncio.TimeoutError, aiohttp.ClientError, OSError, ValueError):
+            continue
+    if found:
+        _own_ips = found
+    return found or set()
 
 
 @dataclass
@@ -87,6 +153,14 @@ def _is_ip(raw: bytes) -> bool:
     return True
 
 
+def _is_cdn_ip(text: str) -> bool:
+    try:
+        addr = ip_address(text)
+    except ValueError:
+        return False
+    return any(addr in net for net in _CDN_NETS if addr.version == net.version)
+
+
 async def _sample_judge(
     proxy: Proxy,
     protocol: Protocol,
@@ -94,6 +168,7 @@ async def _sample_judge(
     *,
     timeout: float,
     session: aiohttp.ClientSession | None = None,
+    reject_ips: set[str] | None = None,
 ) -> float:
     start = time.perf_counter()
     own_session = session is None
@@ -113,6 +188,11 @@ async def _sample_judge(
             body = await resp.read()
             if not _is_ip(body):
                 return INF
+            answer = body.decode("ascii", "ignore").strip()
+            if reject_ips and answer in reject_ips:
+                return INF
+            if _is_cdn_ip(answer):
+                return INF
     except (asyncio.TimeoutError, aiohttp.ClientError, OSError, ValueError):
         return INF
     finally:
@@ -128,6 +208,7 @@ async def _check_proxy(
     timeout: float,
     retries: int,
     judge_offset: int = 0,
+    reject_ips: set[str] | None = None,
 ) -> CheckResult:
     samples: list[float] = []
     session = _session_for(proxy, protocol)
@@ -146,7 +227,12 @@ async def _check_proxy(
                     break
                 attempt_timeout = min(JUDGE_ATTEMPT_TIMEOUT, remaining)
                 elapsed = await _sample_judge(
-                    proxy, protocol, judge_url, timeout=attempt_timeout, session=session
+                    proxy,
+                    protocol,
+                    judge_url,
+                    timeout=attempt_timeout,
+                    session=session,
+                    reject_ips=reject_ips,
                 )
                 if elapsed == INF:
                     break
@@ -278,6 +364,7 @@ async def check_all(
     retries: int = 2,
     progress_cb: Callable[[int, int], None] | None = None,
     on_result: Callable[[CheckResult], None] | None = None,
+    reject_ips: set[str] | None = None,
 ) -> list[CheckResult]:
     work: list[tuple[Proxy, Protocol]] = []
     for proto, items in proxies.items():
@@ -285,6 +372,8 @@ async def check_all(
             work.append((p, proto))
     if not work:
         return []
+
+    reject = reject_ips if reject_ips is not None else await own_ips()
 
     async def handler(item: tuple[Proxy, Protocol], index: int) -> CheckResult:
         proxy, protocol = item
@@ -294,6 +383,7 @@ async def check_all(
             timeout=timeout,
             retries=retries,
             judge_offset=index,
+            reject_ips=reject,
         )
 
     return await _run_pool(
