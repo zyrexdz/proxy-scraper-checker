@@ -16,7 +16,7 @@ Download proxies -> throw out the dead ones -> test the rest -> save working one
 
 ## What it does
 
-- Looks through 136 public lists for HTTP, SOCKS4 and SOCKS5 proxies.
+- Looks through 142 public lists for HTTP, SOCKS4 and SOCKS5 proxies.
 - Throws out everything that does not respond in under a second.
 - Tests the rest to see they really work and how fast they are.
 - Saves working proxies to a text, JSON or CSV file while it runs.

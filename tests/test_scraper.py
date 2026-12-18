@@ -143,9 +143,7 @@ async def test_check_proxy_fails_over_when_first_judge_times_out(monkeypatch) ->
     monkeypatch.setattr("proxy_scraper.checker._sample_judge", stub)
     from proxy_scraper.checker import _check_proxy
 
-    r = await _check_proxy(
-        Proxy("1.2.3.4", 80), Protocol.HTTP, timeout=6.0, retries=2, judge_offset=1
-    )
+    r = await _check_proxy(Proxy("1.2.3.4", 80), Protocol.HTTP, timeout=6.0, retries=2, judge_offset=1)
     assert r.ok is True
     assert len(calls) >= 2
 
@@ -230,7 +228,7 @@ async def test_https_mitm_rejected(monkeypatch) -> None:
     async def fake_judge(proxy, protocol, judge_url, *, timeout, **kwargs):
         return 80.0
 
-    async def fake_https(proxy, protocol, *, timeout, session=None):
+    async def fake_https(proxy, protocol, *, timeout, session=None, reject_ips=None):
         return False
 
     monkeypatch.setattr(checker_mod, "_sample_judge", fake_judge)

@@ -85,6 +85,45 @@ _HTTP_SOURCES: Final[tuple[Source, ...]] = (
         "?request=display_proxies&proxy_format=protocolipport&format=text&protocol=socks5",
         Protocol.SOCKS5,
     ),
+    Source(
+        "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http"
+        "&timeout=3000&country=all&ssl=all&anonymity=all",
+        Protocol.HTTP,
+        notes="proxyscrape fresh 3s timeout list",
+    ),
+    Source(
+        "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http"
+        "&timeout=3000&country=all&ssl=yes&anonymity=all",
+        Protocol.HTTP,
+        notes="proxyscrape fresh 3s timeout, SSL only",
+    ),
+    Source(
+        "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=https"
+        "&timeout=3000&country=all&ssl=all&anonymity=all",
+        Protocol.HTTP,
+        notes="proxyscrape fresh 3s timeout, https list",
+    ),
+    Source(
+        "https://api.proxyscrape.com/v4/free-proxy-list/get"
+        "?request=display_proxies&proxy_format=ipport&format=text"
+        "&timeout=3000&protocol=http&country=all&anonymity=all&ssl=yes",
+        Protocol.HTTP,
+        notes="proxyscrape v4 fresh 3s timeout, SSL only",
+    ),
+    Source(
+        "https://api.proxyscrape.com/v4/free-proxy-list/get"
+        "?request=display_proxies&proxy_format=ipport&format=text"
+        "&timeout=3000&protocol=http&country=all&anonymity=all&ssl=all",
+        Protocol.HTTP,
+        notes="proxyscrape v4 fresh 3s timeout",
+    ),
+    Source(
+        "https://api.proxyscrape.com/v4/free-proxy-list/get"
+        "?request=display_proxies&proxy_format=ipport&format=text"
+        "&timeout=3000&protocol=https&country=all&anonymity=all&ssl=all",
+        Protocol.HTTP,
+        notes="proxyscrape v4 fresh 3s timeout, https list",
+    ),
     # ----- The big GitHub mirror list (SpeedX, mono-san, ShiftyTR, Clarketm,
     #       vakhov, zevtyardt, etc.) -----
     Source("https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt", Protocol.HTTP),

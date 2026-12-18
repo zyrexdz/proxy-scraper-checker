@@ -212,13 +212,14 @@ async def _verify_https(
     *,
     timeout: float,
     session: aiohttp.ClientSession | None = None,
+    reject_ips: set[str] | None = None,
 ) -> bool:
     """Confirm the proxy tunnels HTTPS end to end with a valid certificate.
 
-    Many free "proxies" intercept TLS and present their own certificate.
-    They pass a plain HTTP check but break every HTTPS request you make
-    through them. A real proxy passes a normal verified HTTPS request and
-    reports its own address.
+    A TLS-intercepting proxy fails the normal certificate check, so a 200
+    here means the tunnel is real. The answer must be a valid public IP that
+    is neither ours nor a Cloudflare edge. The exit IP may differ from the
+    proxy address (chained proxies), so any other public IP is accepted.
     """
     own_session = session is None
     active_session: aiohttp.ClientSession = session if session is not None else _session_for(proxy, protocol)
@@ -235,7 +236,12 @@ async def _verify_https(
             if resp.status != 200:
                 return False
             body = await resp.read()
-            return _is_ip(body) and body.decode("ascii", "ignore").strip() == proxy.ip
+            if not _is_ip(body):
+                return False
+            answer = body.decode("ascii", "ignore").strip()
+            if reject_ips and answer in reject_ips:
+                return False
+            return not _is_cdn_ip(answer)
     except (asyncio.TimeoutError, aiohttp.ClientError, OSError, ValueError):
         return False
     finally:
@@ -292,7 +298,9 @@ async def _check_proxy(
         return CheckResult(proxy=proxy, protocol=protocol, ok=False)
 
     https_budget = max(1.0, deadline - time.monotonic())
-    if not await _verify_https(proxy, protocol, timeout=min(HTTPS_TIMEOUT, https_budget), session=session):
+    if not await _verify_https(
+        proxy, protocol, timeout=min(HTTPS_TIMEOUT, https_budget), session=session, reject_ips=reject_ips
+    ):
         return CheckResult(proxy=proxy, protocol=protocol, ok=False, samples_ms=tuple(samples))
 
     best = min(samples)

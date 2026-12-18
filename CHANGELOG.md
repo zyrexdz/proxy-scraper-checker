@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.4.5] - 2026-12-18
+
+### Fixed
+- HTTPS verification no longer requires the exit IP to equal the proxy's own
+  address. Chained proxies exit as another public IP and were wrongly rejected.
+  It now only rejects our own IP and Cloudflare edge addresses.
+- 6 new proxyscrape sources: fresh 3s timeout lists and SSL-only lists from
+  both the v2 and v4 API. These are the lists with the most real HTTPS
+  proxies per entry. Catalog now 142 sources.
+
 ## [3.4.4] - 2026-12-18
 
 ### Fixed
