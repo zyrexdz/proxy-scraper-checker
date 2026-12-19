@@ -104,3 +104,10 @@ def test_health_stale_expires_after_ttl() -> None:
     assert h.is_stale
     h.last_failure_ts = time.time() - SourceHealth.STALE_TTL_SECONDS - 1
     assert not h.is_stale
+
+
+def test_catalog_has_no_duplicate_urls() -> None:
+    from proxy_scraper.sources import ALL_SOURCES
+
+    urls = [s.url for s in ALL_SOURCES]
+    assert len(urls) == len(set(urls))

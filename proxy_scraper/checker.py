@@ -12,6 +12,7 @@ from typing import Callable, TypeVar
 
 import aiohttp
 from aiohttp_socks import ProxyConnector
+from aiohttp_socks import ProxyError as SocksProxyError
 
 from .anonymity import Anonymity, classify_anonymity
 from .geo import lookup_countries
@@ -98,7 +99,7 @@ async def own_ips(*, timeout: float = 5.0, refresh: bool = False) -> set[str]:
                 raw = await resp.read()
                 if _is_ip(raw):
                     found.add(raw.decode("ascii", "ignore").strip())
-        except (asyncio.TimeoutError, aiohttp.ClientError, OSError, ValueError):
+        except (asyncio.TimeoutError, aiohttp.ClientError, SocksProxyError, OSError, ValueError):
             continue
     if found:
         _own_ips = found
@@ -195,7 +196,7 @@ async def _sample_judge(
                 return INF
             if _is_cdn_ip(answer):
                 return INF
-    except (asyncio.TimeoutError, aiohttp.ClientError, OSError, ValueError):
+    except (asyncio.TimeoutError, aiohttp.ClientError, SocksProxyError, OSError, ValueError):
         return INF
     finally:
         if own_session:
@@ -242,7 +243,7 @@ async def _verify_https(
             if reject_ips and answer in reject_ips:
                 return False
             return not _is_cdn_ip(answer)
-    except (asyncio.TimeoutError, aiohttp.ClientError, OSError, ValueError):
+    except (asyncio.TimeoutError, aiohttp.ClientError, SocksProxyError, OSError, ValueError):
         return False
     finally:
         if own_session:
@@ -373,7 +374,7 @@ async def tcp_reachable(proxy: Proxy, timeout: float) -> bool:
     loop = asyncio.get_running_loop()
     try:
         await asyncio.wait_for(loop.sock_connect(sock, (proxy.ip, proxy.port)), timeout)
-    except (OSError, asyncio.TimeoutError, ValueError):
+    except (OSError, asyncio.TimeoutError, ValueError, SocksProxyError):
         return False
     finally:
         with contextlib.suppress(OSError):

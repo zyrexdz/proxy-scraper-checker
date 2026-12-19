@@ -3,6 +3,23 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.4.6] - 2026-12-19
+
+### Fixed
+- A rejected SOCKS handshake (for example a server that offers no acceptable
+  auth method) raised `aiohttp_socks.ProxyError`, which the checker did not
+  catch. One bad proxy could stop the whole run. It is now caught and the
+  proxy is marked dead like any other failure.
+
+### Added
+- Live proxy tests: tiny in-process HTTP, SOCKS4 and SOCKS5 servers that do a
+  real handshake, so the checker, anonymity probe and target filter are
+  exercised end to end without the network. Adapted from pull request 1 by
+  beatzip.
+- 72 more live, parseable sources taken from pull request 1, verified
+  reachable at merge time. Catalog is now 214 unique sources.
+- Test that the source catalogue contains no duplicate URLs.
+
 ## [3.4.5] - 2026-12-18
 
 ### Fixed
