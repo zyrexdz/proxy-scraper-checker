@@ -9,11 +9,6 @@ on:
 permissions:
   contents: write
 
-env:
-  # Release inputs are pinned so the tagged executable is reproducible.
-  RELEASE_DEPS: "aiohttp==3.14.1 aiohttp-socks==0.11.0 rich==15.0.0"
-  PYINSTALLER_VERSION: "6.21.0"
-
 jobs:
   test:
     name: Tests (Python ${{ matrix.python-version }})
@@ -63,10 +58,14 @@ jobs:
           cache: "pip"
 
       - name: Install dependencies
+        shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
           python -m pip install --upgrade pip
-          pip install $env:RELEASE_DEPS
-          pip install "pyinstaller==$env:PYINSTALLER_VERSION"
+          # Release inputs are pinned so the tagged executable is reproducible.
+          pip install "aiohttp==3.14.1" "aiohttp-socks==0.11.0" "rich==15.0.0"
+          pip install "pyinstaller==6.21.0"
 
       - name: Build standalone executable
         run: |
@@ -76,6 +75,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
           dist\ZyreProxyScraper.exe --version
           if ($LASTEXITCODE -ne 0) { throw "version check failed" }
           dist\ZyreProxyScraper.exe --help | Out-Null
