@@ -10,8 +10,10 @@ public lists or a file of your own and saves the results as TXT, JSON or CSV.
 [Releases](https://github.com/zyrexdz/proxy-scraper-checker/releases) · [What's changed](CHANGELOG.md) · [Report a bug](https://github.com/zyrexdz/proxy-scraper-checker/issues)
 
 > [!NOTE]
-> This is the 3.4.6 preview. The Windows download for 3.4.5 still saves
-> passwords in plain text. The preview leaves them out of new exports.
+> Version 3.4.7 fixes the findings from the independent audit. New exports and
+> logs do not include usernames or passwords. Older downloads, such as the
+> 3.4.5 Windows build, still write credentials in plain text. Delete any old
+> export that contains passwords.
 
 ## Running from source
 
@@ -23,43 +25,54 @@ python -m pip install -r requirements.txt
 python main.py --help
 ```
 
+The Windows release includes `ZyreProxyScraper.exe` and a `.sha256` checksum.
+Verify the download before running it.
+
 ## Which file do I open?
 
-Look in `output/` for the folder with the date and time of your run. If you
-checked a list, **open the file with the date in its name**.
+Look in `output/` for the folder with the date and time of your run. Each run
+folder has a `run.json` completion marker with its final status, counts and
+file names.
 
 ```text
-output/run_2026-12-18_000648_example/
-  preliminary.jsonl            What passed the first check
-  preliminary_http.txt         HTTP addresses from the log
-  working_all_2026-12-18.json  Final results after filters
+output/run_2026-12-18_000648_ab12cd34/
+  run.json                     Status, counts and generated file names
+  preliminary.jsonl            Verified rows as they were accepted
+  preliminary_http.txt         HTTP addresses from the live log
+  working_http_2026-12-18.txt  Final addresses after your filters
+  working_all_2026-12-18.json  Final results after filters and enrichment
 ```
 
-More rows in the log than in the final file? Zyre writes the log before it
-applies your filters. If you picked **Scrape only**, nothing was checked,
-even if the filename says `working`.
+More rows in the live log than in the final file? Zyre writes accepted rows
+to `preliminary.*` before the optional site filter runs, so the site filter
+can remove rows from the final `working_*` files.
+
+If you picked **Scrape only**, nothing was checked. Live rows go to
+`raw_<protocol>.txt` and final files are named `unverified_*`. JSON records
+mark `verified: false`, `latency_ms: null` and `reason: "scrape-only"`. No
+`working_*` file is written for untested rows.
 
 ## What do the numbers mean?
 
-**Last known** is how many entries Zyre found last time, not how many worked.
-If two lists share the same address, it can count twice.
+**Rows last seen** is how many entries Zyre saw in a list on its last
+successful download, not how many worked. If two lists share the same
+address, it can count twice. A provider with no history shows `-`, and the
+provider list footer says the counts are untested.
 
 **Latency** is the fastest reply Zyre got. **Country** is based on the address
 in your list. It might not match the country a website sees.
 
 ## Can I trust a proxy marked `elite`?
 
-No. Zyre only checks a few headers. The proxy can still give away your IP.
-Don't use public proxies for logins or anything private.
+No. Zyre only checks a few headers through the proxy. When the baseline or
+the header probe is missing, the label is `unknown`. Even an `elite` label is
+not a guarantee that a proxy hides your IP. Don't use public proxies for
+logins or anything private.
 
-Only test addresses you have permission to check. Some checks use plain HTTP,
-including optional country lookups through [IP-API](https://ip-api.com/docs/api:batch).
-Their free service is for non-commercial use only.
-
-## Known bugs on `main`
-
-- **Scrape only** can crash as soon as it finds something to save.
-- **SOCKS4 and SOCKS5** checks can stop with `Session is closed`.
+Only test addresses you have permission to check. List downloads require
+HTTPS and verify certificates. Some optional checks use plain HTTP, including
+country lookups through [IP-API](https://ip-api.com/docs/api:batch). Their
+free service is for non-commercial use only.
 
 ## Example config.toml
 
@@ -76,6 +89,7 @@ geo = false
 ```
 
 Set `ZPS_OUTPUT_FORMATS="txt,json"` to override the formats in the file.
+Unknown config keys and invalid values are rejected instead of guessed.
 
 ## Running the tests
 
@@ -86,8 +100,12 @@ ruff check proxy_scraper tests
 mypy proxy_scraper
 ```
 
-The [tests](tests/conftest.py) fake the IP lookup and HTTPS check by default.
-That's why the SOCKS bug can slip through even when the tests pass.
+The test suite runs offline by default: an autouse guard blocks connections
+outside loopback. Tests that need the network stubs opt in with the
+`stub_network` fixture, while handshake tests use local HTTP, SOCKS4 and
+SOCKS5 servers. The HTTPS decision is covered by a local TLS test that
+generates temporary certificates with `openssl` and exercises real
+certificate verification for both a trusted proxy and a TLS interceptor.
 
 ## Found a bug?
 

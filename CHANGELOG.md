@@ -3,6 +3,85 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 3.4.7 - 2026-12-23
+
+Fixes the findings from the independent audit of commit `ce4a58a`.
+
+### Fixed
+
+- SOCKS4 and SOCKS5 checks keep their session open through HTTPS
+  verification and close it exactly once, so a successful handshake no
+  longer stops the run with `Session is closed`.
+- Scrape-only uses the typed `on_source(source, proxies)` callback and writes
+  `raw_<protocol>.txt` plus clearly named `unverified_*` final files. Untested
+  rows are never labeled working and have `verified: false` and
+  `latency_ms: null`.
+- Only rows that pass both the check and the latency limit reach the live
+  writer and the final `working_*` files. Every run writes a `run.json`
+  completion marker, including empty or interrupted runs.
+- Exports, logs and journals never write usernames or passwords. Exported
+  TXT, URL, JSON, CSV and combined files can be read back by check mode,
+  including the `passwd` key and bracketed IPv6 URLs.
+- List downloads require HTTPS, verify certificates and refuse redirects.
+  The plain-HTTP catalog entry was removed.
+- A rejected SOCKS handshake during filtering or anonymity is treated as a
+  failed probe (no response) instead of crashing the stage. TLS interception
+  is rejected by the HTTPS verification step.
+- File mode keeps the scheme it was given (`socks5h`, `socks4a`, `https`),
+  skips excluded protocols, and uses one explicit default for bare addresses.
+  Ports must be 2-5 digits and URL rows honor the expected protocol.
+- Anonymity is `unknown` when the baseline address or header probe is
+  missing, and addresses are compared in normalized form.
+- Country lookup honors the IP-API free-tier `X-Rl`/`X-Ttl` headers, stops on
+  quota or 429 responses, and defers requests when the rate limit is hit.
+- Escape and `q` always cancel the menu instead of selecting the default
+  action. Wizard settings override config, and unknown filter site names are
+  reported instead of silently skipped.
+- Run folders use unique temporary names even when two runs start in the
+  same second.
+- Configuration validation rejects unknown keys, wrong types, out-of-range
+  values and non-finite CLI numbers.
+- Provider tables distinguish last-seen row counts from working proxies;
+  unknown history shows `-` and the footer says the counts are untested.
+  Provider aliases (`hproxy.com`, `proxmint.com`, wiki URLs) group together,
+  and an explicit `--providers all` is no longer narrowed by config.
+- Health history loads older files safely, validates each entry, reports
+  problems and merges counters when saving.
+- Scrape progress and unique counts are monotonic across protocols, and raw
+  saving keeps the same address on two protocols as two rows.
+- Checker timing uses `retries + 1` attempts inside the advertised budget,
+  takes two samples when retries are enabled, records a failure `reason`,
+  requires a public exit IP, and refreshes the own-IP cache every 600 seconds.
+- Country annotation reaches every row sharing an IP; enrichment accepts an
+  iterator once; anonymity opens a fresh connector per probe attempt.
+- Responses are capped (8 MiB for list downloads, 64 bytes for judge
+  answers), JSON/CSV exports stream rows, and the target filter reports
+  observed block status separately from proxies that gave no response.
+- Worker pools and scraper/checker tasks cancel and await children on error
+  or cancellation. Anonymity and filter work no longer materialize full task
+  or cross-product lists.
+- Provider selection lists every row in fallback mode, `Source.method` is
+  honored for requests, and the health key documentation matches the
+  implementation.
+
+### Changed
+
+- Version is 3.4.7 in both entry points and packaging metadata.
+- The tag build workflow now runs the Linux test matrix before building,
+  pins release dependencies and PyInstaller, smoke-tests the executable with
+  offline data, checks the tag against the reported version, and publishes a
+  SHA-256 checksum next to the executable.
+- `start.sh` is tracked as executable and `start.bat` propagates installation
+  and program exit codes.
+- README was rewritten for 3.4.7 and the old known-bugs section was removed.
+
+### Added
+
+- Opt-in `stub_network` test fixture; network decisions are no longer faked
+  for the whole suite.
+- Real loopback TLS test with a trusted certificate and a TLS interceptor,
+  plus mixed-result, timeout, cancellation and failed-row finalization tests.
+
 ## 3.4.6rc1 - 2026-12-23
 
 ### Changed
