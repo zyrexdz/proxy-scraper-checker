@@ -49,14 +49,5 @@ jobs:
         with:
           files: dist/ZyreProxyScraper.exe
           generate_release_notes: true
-          body: |
-            Download `ZyreProxyScraper.exe` below and double-click it.
-            No Python needed.
-
-            What it does:
-            - Pulls free proxies from 136 public lists.
-            - Throws out dead ones, keeps the ones that really work.
-            - Saves them to `output/run_<date>/` as it runs.
-            - Simple arrow-key menu.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

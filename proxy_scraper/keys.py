@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import select
 import sys
 
 UP = "up"
@@ -94,6 +95,8 @@ class KeyReader:
         getwch = self._msvcrt.getwch
         while True:
             ch = getwch()
+            if ch == chr(3):
+                raise KeyboardInterrupt
             if ch in ("\x00", "\xe0"):
                 code = getwch()
                 mapped = _WINDOWS_KEY_MAP.get(code)
@@ -113,19 +116,18 @@ class KeyReader:
             return ch
 
     def _read_posix(self) -> str | None:
-        try:
-            data = os.read(sys.stdin.fileno(), 1)
-        except OSError:
-            return None
+        data = os.read(sys.stdin.fileno(), 1)
+        if data == bytes([3]):
+            raise KeyboardInterrupt
         if not data:
-            return None
+            raise EOFError
         if data == b"\x1b":
-            seq = os.read(sys.stdin.fileno(), 2)
-            if seq.startswith(b"["):
-                mapped = _POSIX_KEY_MAP.get(chr(seq[1]))
-                if mapped:
-                    return mapped
-            return ESCAPE
+            fd = sys.stdin.fileno()
+            if not select.select([fd], [], [], 0.05)[0] or os.read(fd, 1) != b"[":
+                return ESCAPE
+            if not select.select([fd], [], [], 0.05)[0]:
+                return ESCAPE
+            return _POSIX_KEY_MAP.get(os.read(fd, 1).decode("ascii", "ignore"), ESCAPE)
         if data in (b"\r", b"\n"):
             return ENTER
         if data == b" ":

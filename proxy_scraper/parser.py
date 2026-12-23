@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from ipaddress import ip_address
 
 from .protocols import Protocol
@@ -49,12 +49,10 @@ _URL_FORM = re.compile(
 class Proxy:
     ip: str
     port: int
-    user: str = ""
-    passwd: str = ""
+    user: str = field(default="", repr=False)
+    passwd: str = field(default="", repr=False)
 
     def __str__(self) -> str:
-        if self.user and self.passwd:
-            return f"{self.user}:{self.passwd}@{self.ip}:{self.port}"
         return f"{self.ip}:{self.port}"
 
     def with_auth(self, user: str = "", passwd: str = "") -> Proxy:

@@ -29,7 +29,7 @@ def test_live_writer_flushes_each_result(tmp_path: Path) -> None:
         lines = writer.results_path.read_text(encoding="utf-8").splitlines()
         assert len(lines) == 1
         assert '"ip": "1.2.3.4"' in lines[0]
-        txt = (writer.dir / "working_http.txt").read_text(encoding="utf-8").splitlines()
+        txt = (writer.dir / "preliminary_http.txt").read_text(encoding="utf-8").splitlines()
         assert txt == ["1.2.3.4:80"]
     finally:
         writer.close()

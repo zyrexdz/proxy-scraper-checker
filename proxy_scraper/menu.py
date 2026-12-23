@@ -74,7 +74,9 @@ def choose(
 
     reader = keys.KeyReader()
     if not reader.interactive or not getattr(console, "is_terminal", False):
-        return _fallback(choices, multi=multi, prompt=fallback_prompt, default=fallback_default)
+        return _fallback(
+            console, title, choices, multi=multi, prompt=fallback_prompt, default=fallback_default
+        )
 
     selected: set[int] = set(preselect or [])
     cursor = min(selected) if selected else 0
@@ -112,26 +114,25 @@ def choose(
 
 
 def _fallback(
-    choices: list[Choice],
-    *,
-    multi: bool,
-    prompt: str,
-    default: str,
+    console: Console, title: str, choices: list[Choice], *, multi: bool, prompt: str, default: str
 ) -> list[int] | int | None:
+    table = Table.grid(padding=(0, 1))
+    table.add_column(style=theme.CYAN, justify="right")
+    table.add_column(style=f"bold {theme.WHITE}")
+    table.add_column(style=theme.MUTED, ratio=1)
     for index, choice in enumerate(choices, 1):
-        suffix = f"  {choice.detail}" if choice.detail else ""
-        print(f"  {index:>2}  {choice.label}{suffix}")
-    raw = Prompt.ask(prompt, default=default).strip()
-    if raw.lower() in ("q", "back", "esc"):
-        return None
-    picked: list[int] = []
-    for part in raw.split(","):
-        part = part.strip()
-        if not part.isdigit():
-            continue
-        index = int(part) - 1
-        if 0 <= index < len(choices) and index not in picked:
-            picked.append(index)
-    if multi:
-        return sorted(picked)
-    return picked[0] if picked else 0
+        table.add_row(str(index), Text(choice.label), Text(choice.detail))
+    console.print(theme.menu_frame(title, table, hint="Enter a number or q to cancel"))
+    while True:
+        raw = Prompt.ask(prompt, console=console, default=default).strip()
+        if raw.lower() in ("q", "back", "esc"):
+            return None
+        if not raw and multi:
+            return []
+        parts = [part.strip() for part in (raw or default).split(",")]
+        if (multi or len(parts) == 1) and all(
+            part.isdecimal() and len(part) <= 6 and 1 <= int(part) <= len(choices) for part in parts
+        ):
+            picked = sorted({int(part) - 1 for part in parts})
+            return picked if multi else picked[0]
+        console.print(f"Choose a number from 1 to {len(choices)}.", style=theme.AMBER)

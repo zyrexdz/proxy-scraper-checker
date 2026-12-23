@@ -44,6 +44,9 @@ raw_*.txt
 raw_*.json
 raw_*.csv
 
+preliminary*.txt
+preliminary.jsonl
+results.jsonl
 sources_health.json
 config.toml
 

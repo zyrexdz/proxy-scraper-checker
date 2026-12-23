@@ -13,7 +13,7 @@ CYAN = "#4cc9f0"
 AMBER = "#ffc857"
 RED = "#ff5c7c"
 VIOLET = "#b388ff"
-MUTED = "grey58"
+MUTED = "grey70"
 DIM = "grey35"
 WHITE = "#eef2f7"
 BORDER = "#2a3240"
@@ -72,15 +72,22 @@ def banner() -> Panel:
     title.append("Proxy Scraper & Checker", style=WHITE)
     title.append("  ", style=MUTED)
     title.append(f"v{__version__}", style=MUTED)
-    return Panel(title, box=ROUNDED, border_style=BORDER, padding=(0, 2))
+    return Panel(title, box=ROUNDED, border_style=CYAN, padding=(0, 1))
 
 
 def menu_frame(title: str, body, *, hint: str = "") -> Panel:
-    parts = [Text(title, style=f"bold {WHITE}"), Text(""), body]
+    parts = [body]
     if hint:
         parts.append(Text(""))
         parts.append(Text(hint, style=MUTED))
-    return Panel(Group(*parts), box=ROUNDED, border_style=BORDER, padding=(0, 1))
+    return Panel(
+        Group(*parts),
+        title=Text(title, style=f"bold {GREEN}"),
+        title_align="left",
+        box=ROUNDED,
+        border_style=BORDER,
+        padding=(0, 1),
+    )
 
 
 def table(title: str, headers: list[str], rows: list[list[str]]) -> Table:

@@ -112,13 +112,11 @@ def test_wizard_settings_toggles_enrich(monkeypatch):
     assert plan["enrich"] is True
 
 
-def test_wizard_escape_back_keeps_defaults(monkeypatch):
-    _stub_menus(monkeypatch, [0, None, None, None, 1])
+def test_wizard_escape_returns_to_menu(monkeypatch):
+    _stub_menus(monkeypatch, [0, None, 5])
     _stub_files(monkeypatch)
     plan = run_wizard(_console(), default_out_dir=Path("."))
-    assert plan["action"] == "run"
-    assert plan["protocols"] == list(ALL_PROTOCOLS)
-    assert plan["formats"] == ["txt"]
+    assert plan == {"__quit__": True}
 
 
 def test_wizard_namespace_roundtrip():

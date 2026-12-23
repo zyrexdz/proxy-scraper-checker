@@ -4,100 +4,66 @@
 [![Latest release](https://img.shields.io/github/v/release/zyrexdz/proxy-scraper-checker)](https://github.com/zyrexdz/proxy-scraper-checker/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-Zyre is a Python terminal app for reviewing HTTP, SOCKS4 and SOCKS5 proxy lists.
-It records connection results and latency in text, JSON or CSV. A successful
-check describes one connection at one point in time, not a guarantee of uptime
-or anonymity.
+Zyre is a proxy scraper and checker that runs in your terminal. It reads
+public lists or a file of your own and saves the results as TXT, JSON or CSV.
 
-[Release status](#release-status) · [Output files](#output-files) · [Privacy](#privacy) · [Contributing](#contributing) · [Changelog](CHANGELOG.md)
+[Releases](https://github.com/zyrexdz/proxy-scraper-checker/releases) · [What's changed](CHANGELOG.md) · [Report a bug](https://github.com/zyrexdz/proxy-scraper-checker/issues)
 
-> [!WARNING]
-> **Keep output files private.** If an input contains a username and password,
-> Zyre can write both in plain text, including in the automatic `results.jsonl`
-> file. Do not attach real input or output files to a public issue.
+> [!NOTE]
+> This is the 3.4.6 preview. The Windows download for 3.4.5 still saves
+> passwords in plain text. The preview leaves them out of new exports.
 
-## Release status
+## Running from source
 
-The [Windows release](https://github.com/zyrexdz/proxy-scraper-checker/releases/latest)
-comes from a tagged commit. This page describes `main`, which also includes
-[unreleased changes](CHANGELOG.md#unreleased). The version shown in the
-terminal can differ from the package metadata. Include the tag or commit
-when reporting a problem.
-
-Two known issues affect `main`:
-
-- **Scrape only** can stop when the first nonempty list reaches the file writer.
-- **SOCKS4 and SOCKS5** checks can stop with `Session is closed` during HTTPS
-  verification, even after a successful handshake.
-
-## Terminal preview
-
-The numbered menu appears when arrow-key input is unavailable.
-
-```text
-1  Scrape and check  download fresh proxies and test them
-2  Scrape only       just download, no testing
-3  Check a file      test a list you already have
-4  Providers         all
-5  More options      protocols, output, strictness, filter, tags
-6  Quit
-```
-
-Choose **Quit** to exit. Escape does not reliably cancel the top-level menu.
-
-## Output files
-
-A run can create several files in `output/run_<date>_<time>/`. The date in a
-filename helps distinguish a final export from a running log.
-
-| Example | What it contains |
-| --- | --- |
-| `raw_http.txt` | Unchecked records from a source, if the raw write succeeds. |
-| `results.jsonl` | Preliminary results, one JSON object per line. |
-| `working_http.txt` | Preliminary addresses when TXT output is selected. |
-| `working_all_2026-12-18.json` | A dated export written at the end of a run. |
-
-**Why do the numbers differ?** The running log is written before the latency
-limit, optional site filters and tags are applied. A row can appear there but
-not in the final export. Scrape-only records are never verified, regardless
-of the filename. An interrupted run may leave incomplete files.
-
-### Reading the results
-
-- **Last known** is a historical count of parsed rows. Lists can overlap or
-  go stale. It is not a count of working addresses or a provider rating.
-- **Latency** is the fastest recorded sample, not an average. A result can
-  have only one successful sample.
-- **Country** refers to the listed address, which may differ from the exit
-  address. A blank means no country was recorded.
-- **Anonymity** describes selected headers from a test request. Even the
-  highest label does not establish that your identity is protected.
-
-## Privacy
-
-Use only endpoints you have permission to test. Public proxies are untrusted.
-Do not send account credentials or sensitive traffic through them.
-
-Source downloads on `main` do not verify TLS certificates. Treat downloaded
-lists as untrusted input. Some checks contact third-party services over HTTP.
-Optional country lookup sends addresses to [IP-API](https://ip-api.com/docs/api:batch),
-whose free endpoint does not allow commercial use.
-
-## Local setup
-
-From the directory containing `main.py`, use a Python 3.9+ virtual environment.
-These commands display the version and help without starting a proxy check.
+Use Python 3.9 or newer. Open a terminal in the project folder, activate
+your virtual environment and run:
 
 ```bash
 python -m pip install -r requirements.txt
-python main.py --version
 python main.py --help
 ```
 
-### Settings file
+## Which file do I open?
 
-Zyre looks for `config.toml` in the current working directory. The reader
-supports a subset of TOML. Keep lists on a single line. For example:
+Look in `output/` for the folder with the date and time of your run. If you
+checked a list, **open the file with the date in its name**.
+
+```text
+output/run_2026-12-18_000648_example/
+  preliminary.jsonl            What passed the first check
+  preliminary_http.txt         HTTP addresses from the log
+  working_all_2026-12-18.json  Final results after filters
+```
+
+More rows in the log than in the final file? Zyre writes the log before it
+applies your filters. If you picked **Scrape only**, nothing was checked,
+even if the filename says `working`.
+
+## What do the numbers mean?
+
+**Last known** is how many entries Zyre found last time, not how many worked.
+If two lists share the same address, it can count twice.
+
+**Latency** is the fastest reply Zyre got. **Country** is based on the address
+in your list. It might not match the country a website sees.
+
+## Can I trust a proxy marked `elite`?
+
+No. Zyre only checks a few headers. The proxy can still give away your IP.
+Don't use public proxies for logins or anything private.
+
+Only test addresses you have permission to check. Some checks use plain HTTP,
+including optional country lookups through [IP-API](https://ip-api.com/docs/api:batch).
+Their free service is for non-commercial use only.
+
+## Known bugs on `main`
+
+- **Scrape only** can crash as soon as it finds something to save.
+- **SOCKS4 and SOCKS5** checks can stop with `Session is closed`.
+
+## Example config.toml
+
+Put `config.toml` in the folder you run Zyre from.
 
 ```toml
 [output]
@@ -109,13 +75,9 @@ anonymity = false
 geo = false
 ```
 
-Environment variables beginning with `ZPS_` override file settings. For
-example, `ZPS_OUTPUT_FORMATS="txt,json"` selects two output formats.
+Set `ZPS_OUTPUT_FORMATS="txt,json"` to override the formats in the file.
 
-## Contributing
-
-Install the development dependencies in a virtual environment, then run the
-same checks used by [CI](.github/workflows/ci.yml):
+## Running the tests
 
 ```bash
 python -m pip install -e ".[dev]"
@@ -124,14 +86,13 @@ ruff check proxy_scraper tests
 mypy proxy_scraper
 ```
 
-The [test fixtures](tests/conftest.py) replace address discovery and HTTPS
-verification by default. Passing tests do not establish that the full HTTPS
-check or the published executable works.
+The [tests](tests/conftest.py) fake the IP lookup and HTTPS check by default.
+That's why the SOCKS bug can slip through even when the tests pass.
 
-When [reporting a bug](https://github.com/zyrexdz/proxy-scraper-checker/issues),
-include your operating system, tag or commit, menu action, expected result and
-a redacted error message. Use synthetic examples instead of real addresses.
+## Found a bug?
 
-## License
+[Open an issue](https://github.com/zyrexdz/proxy-scraper-checker/issues) with
+your OS, what you clicked and what went wrong. Mention whether you used the
+Windows download or ran the code from GitHub. Leave out passwords and real IPs.
 
-[MIT](LICENSE)
+[MIT license](LICENSE)

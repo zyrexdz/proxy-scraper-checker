@@ -45,7 +45,7 @@ def test_parser_no_args_defaults_to_run() -> None:
     assert args.no_color is False
     assert args.non_interactive is False
     assert args.out_dir is None
-    assert args.config.name == "config.toml"
+    assert args.config is None
 
 
 def test_parser_scrape_flag_sets_mode() -> None:

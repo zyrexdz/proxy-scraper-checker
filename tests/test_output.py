@@ -48,7 +48,7 @@ def test_write_txt_per_protocol(tmp_path: Path) -> None:
         if p.name.startswith("working_http_"):
             assert "1.2.3.4:80" in content
         else:
-            assert "user:pass@5.6.7.8:1080" in content
+            assert "5.6.7.8:1080" in content
 
 
 def test_write_txt_url_uses_scheme(tmp_path: Path) -> None:
@@ -56,7 +56,7 @@ def test_write_txt_url_uses_scheme(tmp_path: Path) -> None:
     for p in paths:
         content = p.read_text(encoding="utf-8").strip().splitlines()
         if p.name.startswith("working_socks5_"):
-            assert "socks5://user:pass@5.6.7.8:1080" in content
+            assert "socks5://5.6.7.8:1080" in content
 
 
 def test_write_json_includes_metadata(tmp_path: Path) -> None:

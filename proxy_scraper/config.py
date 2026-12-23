@@ -1,127 +1,73 @@
-"""Configuration loading.
-
-Settings are resolved in this order (lowest priority first):
-
-    1. Built-in defaults.
-    2. ``config.toml`` in the current working directory, if present.
-    3. Environment variables prefixed with ``ZPS_``.
-
-Example config.toml::
-
-    [scraper]
-    timeout = 20.0
-    concurrency = 80
-
-    [checker]
-    timeout = 8.0
-    retries = 2
-    concurrency = 250
-
-    [output]
-    formats = ["txt", "json"]
-    out_dir = "./output"
-"""
-
 from __future__ import annotations
 
+import math
 import os
-
-# We're avoiding a `tomllib`/`tomli` dependency to keep the requirement set
-# small. Our TOML needs are trivial (flat key=value pairs), and a minimal
-# parser is fine for the value surface.
-import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-_KV_RE = re.compile(r"^\s*([A-Za-z_][\w.-]*)\s*=\s*(.+?)\s*$")
-_TABLE_RE = re.compile(r"^\s*\[([A-Za-z_][\w.-]*)\]\s*$")
-_LIST_RE = re.compile(r"^\s*\[(.+)\]\s*$")
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
+
+FORMATS = ("txt", "txt-url", "json", "csv", "combined")
 
 
-def _parse_value(raw: str) -> Any:
-    raw = raw.strip()
-    if raw.startswith('"') and raw.endswith('"'):
-        return raw[1:-1]
-    if raw.startswith("'") and raw.endswith("'"):
-        return raw[1:-1]
-    if raw in ("true", "True"):
-        return True
-    if raw in ("false", "False"):
-        return False
-    if raw in ("null", "None"):
-        return None
-    try:
-        return int(raw)
-    except ValueError:
-        pass
-    try:
-        return float(raw)
-    except ValueError:
-        pass
-    return raw  # leave as string
+class ConfigError(ValueError):
+    pass
 
 
 def _parse_toml_minimal(text: str) -> dict[str, Any]:
-    """Parse a tiny subset of TOML: tables, scalar values, list literals.
-
-    This deliberately does not support nested tables, dotted keys, multi-line
-    strings, or escape sequences - none of those are needed for our config.
-    """
-    root: dict[str, Any] = {}
-    table: dict[str, Any] = root
-    for line in text.splitlines():
-        line = line.split("#", 1)[0].rstrip()
-        if not line:
-            continue
-        if m := _TABLE_RE.match(line):
-            name = m.group(1)
-            section = root.get(name)
-            if not isinstance(section, dict):
-                section = {}
-                root[name] = section
-            table = section
-            continue
-        if m := _KV_RE.match(line):
-            key, raw = m.group(1), m.group(2)
-            # Inline list literal
-            if raw.startswith("[") and raw.endswith("]"):
-                inner = raw[1:-1]
-                items = [_parse_value(x.strip()) for x in _split_top_level(inner, ",")]
-                table[key] = items
-            else:
-                table[key] = _parse_value(raw)
-    return root
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError("Invalid TOML syntax. Check the configuration file.") from exc
 
 
-def _split_top_level(text: str, sep: str) -> list[str]:
-    """Split on ``sep`` while respecting bracket nesting and quoting."""
-    parts: list[str] = []
-    buf = []
-    depth = 0
-    in_str = None
-    for ch in text:
-        if in_str:
-            buf.append(ch)
-            if ch == in_str:
-                in_str = None
-            continue
-        if ch in "'\"":
-            in_str = ch
-            buf.append(ch)
-            continue
-        if ch in "[(":
-            depth += 1
-        elif ch in "])":
-            depth -= 1
-        if ch == sep and depth == 0:
-            parts.append("".join(buf))
-            buf = []
-        else:
-            buf.append(ch)
-    if buf:
-        parts.append("".join(buf))
-    return parts
+def validate_number(key: str, value: Any) -> None:
+    minimum = 0 if key.endswith("retries") else 1
+    if isinstance(value, int):
+        if value < minimum:
+            raise ConfigError(f"{key} must be at least {minimum}.")
+    elif not math.isfinite(value) or value <= 0:
+        raise ConfigError(f"{key} must be a finite positive number.")
+
+
+def _environment(name: str, default: Any) -> Any:
+    raw = os.environ[name].strip()
+    if isinstance(default, bool):
+        if raw.lower() in ("true", "1", "yes", "y"):
+            return True
+        if raw.lower() in ("false", "0", "no", "n"):
+            return False
+        raise ConfigError(f"{name} must be true or false.")
+    if isinstance(default, list):
+        return [v.strip() for v in raw.split(",") if v.strip()]
+    try:
+        return type(default)(raw)
+    except ValueError as exc:
+        raise ConfigError(f"Invalid value for {name}.") from exc
+
+
+def _validated(key: str, value: Any, default: Any) -> Any:
+    if isinstance(default, float) and type(value) is int:
+        try:
+            value = float(value)
+        except OverflowError as exc:
+            raise ConfigError(f"{key} is too large.") from exc
+    if type(value) is not type(default):
+        raise ConfigError(f"{key} must be a {type(default).__name__}.")
+    if type(value) in (int, float):
+        validate_number(key, value)
+    if isinstance(value, str) and (not value.strip() or "\x00" in value):
+        raise ConfigError(f"Invalid path in {key}.")
+    if isinstance(value, list) and not all(isinstance(item, str) and item.strip() for item in value):
+        raise ConfigError(f"{key} must contain nonempty strings.")
+    if key == "output.formats" and (not value or not set(value).issubset(FORMATS)):
+        raise ConfigError(f"Choose output formats from {', '.join(FORMATS)}.")
+    return value
 
 
 @dataclass
@@ -136,14 +82,12 @@ class CheckerConfig:
     retries: int = 2
     concurrency: int = 300
     max_latency_ms: float = 5000.0
-    two_sample: bool = True
 
 
 @dataclass
 class OutputConfig:
     formats: list[str] = field(default_factory=lambda: ["txt"])
     out_dir: str = "output"
-    combined: bool = False
 
 
 @dataclass
@@ -172,7 +116,6 @@ class Config:
     filter: FilterConfig = field(default_factory=FilterConfig)
     enrichment: EnrichmentConfig = field(default_factory=EnrichmentConfig)
     sources: SourcesConfig = field(default_factory=SourcesConfig)
-    types: list[str] = field(default_factory=lambda: ["http", "socks4", "socks5"])
     explicit: set[str] = field(default_factory=set, repr=False)
 
     def has_explicit(self, section: str, key: str) -> bool:
@@ -180,43 +123,37 @@ class Config:
 
     @classmethod
     def load(cls, path: Path | None = None) -> Config:
-        """Load from a TOML file (if provided and exists), then overlay env vars."""
-        data: dict[str, Any] = {}
-        path = Path(path) if path else Path("config.toml")
-        if path.exists():
-            try:
-                data = _parse_toml_minimal(path.read_text(encoding="utf-8"))
-            except (OSError, UnicodeDecodeError):
-                data = {}
+        source = path if path is not None else Path("config.toml")
+        try:
+            data = _parse_toml_minimal(source.read_text(encoding="utf-8-sig"))
+        except FileNotFoundError as exc:
+            if path is not None:
+                raise ConfigError("The requested configuration file does not exist.") from exc
+            data = {}
+        except (OSError, UnicodeError) as exc:
+            raise ConfigError("Cannot read the configuration file as UTF-8.") from exc
 
         cfg = cls()
-        for section in ("scraper", "checker", "output", "filter", "enrichment", "sources"):
-            sub = data.get(section, {})
-            obj = getattr(cfg, section)
-            for k, v in sub.items():
-                if hasattr(obj, k):
-                    setattr(obj, k, v)
-                    cfg.explicit.add(f"{section}.{k}")
-        if "types" in data:
-            cfg.types = list(data["types"])
-
-        # Env-var overrides - ZPS_<SECTION>_<KEY>.
-        for section in ("scraper", "checker", "output", "filter", "enrichment", "sources"):
-            obj = getattr(cfg, section)
-            prefix = f"ZPS_{section.upper()}_"
-            for k in vars(obj):
-                env = f"{prefix}{k.upper()}"
+        sections = ("scraper", "checker", "output", "filter", "enrichment", "sources")
+        if set(data).difference(sections):
+            raise ConfigError(f"Unknown section. Expected one of: {', '.join(sections)}.")
+        for section in sections:
+            settings = getattr(cfg, section)
+            values = data.get(section, {})
+            if not isinstance(values, dict):
+                raise ConfigError(f"{section} must be a TOML table.")
+            unknown = set(values).difference(vars(settings))
+            if unknown:
+                raise ConfigError(f"Unknown key in {section}: {sorted(unknown)[0]!r}.")
+            for name, default in vars(settings).items():
+                key = f"{section}.{name}"
+                env = f"ZPS_{section}_{name}".upper()
                 if env in os.environ:
-                    raw = os.environ[env]
-                    target_type = type(getattr(obj, k))
-                    try:
-                        if target_type is bool:
-                            setattr(obj, k, raw.lower() in ("1", "true", "yes", "y"))
-                        elif target_type is list:
-                            setattr(obj, k, [x.strip() for x in raw.split(",") if x.strip()])
-                        else:
-                            setattr(obj, k, target_type(raw))
-                        cfg.explicit.add(f"{section}.{k}")
-                    except (TypeError, ValueError):
-                        pass
+                    value = _environment(env, default)
+                elif name in values:
+                    value = values[name]
+                else:
+                    continue
+                setattr(settings, name, _validated(key, value, default))
+                cfg.explicit.add(key)
         return cfg

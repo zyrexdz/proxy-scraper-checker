@@ -19,7 +19,7 @@ from pathlib import Path
 
 from . import __version__
 from .checker import CheckResult, check_all, enrich_results, prefilter
-from .config import Config
+from .config import FORMATS, Config, ConfigError, validate_number
 from .filter import filter_targets, targets_by_names
 from .output import write_all
 from .parser import Proxy, parse
@@ -96,11 +96,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--output-format",
         "-f",
         action="append",
-        choices=["txt", "txt-url", "json", "csv", "combined"],
+        choices=FORMATS,
         help="Output format(s). Repeatable. Default: txt.",
     )
     parser.add_argument("--out-dir", type=Path, default=None, help="Directory to write outputs to.")
-    parser.add_argument("--config", type=Path, default=Path("config.toml"), help="Config file path.")
+    parser.add_argument("--config", type=Path, default=None, help="Config file path.")
     parser.add_argument(
         "--non-interactive", action="store_true", help="Disable all prompts; use defaults / config."
     )
@@ -153,6 +153,8 @@ def _apply_preset(args: argparse.Namespace, cfg: Config | None = None) -> dict:
             out[preset_key] = getattr(cfg.checker, preset_key)
         else:
             out[preset_key] = preset[preset_key]
+    for key, value in out.items():
+        validate_number(key, value)
     return out
 
 
@@ -180,9 +182,6 @@ async def _do_scrape(
     on_source=None,
 ) -> dict[Protocol, set[Proxy]]:
     sources = select_sources(protocols, selected=providers)
-    by_proto: dict[Protocol, list] = {p: [] for p in protocols}
-    for src in sources:
-        by_proto.setdefault(src.protocol, []).append(src)
     total_sources = len(sources)
     console.print(f"  [bold]{_scrape_status_line(total_sources, protocols)}[/bold]")
 
@@ -422,7 +421,7 @@ async def cmd_scrape(args: argparse.Namespace) -> int:
 
 
 async def cmd_check(args: argparse.Namespace) -> int:
-    if not args.input_file or not args.input_file.exists():
+    if not args.input_file or not args.input_file.is_file():
         console.print(f"[red]Input file not found: {args.input_file}[/red]")
         return 1
     cfg = Config.load(args.config)
@@ -524,9 +523,11 @@ def print_providers(protocols: list[Protocol] | None = None, selected: list[str]
     console.print(theme.provider_table(stats, selected=chosen))
     total_sources = sum(len(stat.sources) for i, stat in enumerate(stats) if chosen is None or i in chosen)
     total_est = sum(stat.estimated for i, stat in enumerate(stats) if chosen is None or i in chosen)
+    known = any(stat.estimated_known for i, stat in enumerate(stats) if chosen is None or i in chosen)
+    estimate = f"{total_est:,} historical rows (unverified)" if known else "No history yet."
     console.print()
     console.print(
-        f"  {total_sources} sources, ~{total_est:,} last-known proxies",
+        f"  {total_sources} catalog entries. {estimate}",
         style=theme.AMBER,
     )
     return 0
@@ -536,8 +537,9 @@ async def _maybe_enrich(
     results: list[CheckResult], cfg: Config, args: argparse.Namespace
 ) -> list[CheckResult]:
     enrich = bool(getattr(args, "enrich", False))
-    anonymity = cfg.enrichment.anonymity or enrich
-    geo = cfg.enrichment.geo or enrich
+    interactive = hasattr(args, "filter_targets")
+    anonymity = enrich or (not interactive and cfg.enrichment.anonymity)
+    geo = enrich or (not interactive and cfg.enrichment.geo)
     if not (anonymity or geo):
         return results
     return await enrich_results(results, anonymity=anonymity, geo=geo)
@@ -551,8 +553,8 @@ def _output_settings(args: argparse.Namespace, cfg: Config) -> tuple[list[str], 
 
 def _filter_settings(args: argparse.Namespace, cfg: Config) -> list[str] | None:
     wizard_targets = getattr(args, "filter_targets", None)
-    if wizard_targets:
-        return list(wizard_targets)
+    if wizard_targets is not None:
+        return list(wizard_targets) or None
     if cfg.filter.enabled and cfg.filter.targets:
         return list(cfg.filter.targets)
     return None
@@ -605,6 +607,20 @@ def _print_summary(results: list[CheckResult], written: list[Path]) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    try:
+        return _dispatch(argv)
+    except (KeyboardInterrupt, EOFError):
+        console.print("Stopped.", style=RED)
+        return 130
+    except ConfigError as exc:
+        console.print(f"Settings error: {exc}", markup=False, style=RED)
+        return 2
+    except OSError as exc:
+        console.print(f"Operation failed: {exc.strerror or 'I/O error'}", markup=False, style=RED)
+        return 1
+
+
+def _dispatch(argv: Sequence[str] | None) -> int:
     raise_fd_limit_windows()
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -642,17 +658,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         console.print(banner())
         console.print()
 
-    try:
-        if cmd == "scrape":
-            rc = run_async(cmd_scrape(args))
-        elif cmd == "check":
-            rc = run_async(cmd_check(args))
-        else:
-            rc = run_async(cmd_run(args))
-    except KeyboardInterrupt:
-        console.print("\n[red]Stopped.[/red]")
-        return 130
-    return rc
+    if cmd == "scrape":
+        return run_async(cmd_scrape(args))
+    if cmd == "check":
+        return run_async(cmd_check(args))
+    return run_async(cmd_run(args))
 
 
 if __name__ == "__main__":  # pragma: no cover
