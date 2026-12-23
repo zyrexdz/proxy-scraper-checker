@@ -3,26 +3,28 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [3.4.6] - 2026-12-19
+## Unreleased
 
 ### Fixed
+
 - A rejected SOCKS handshake (for example a server that offers no acceptable
   auth method) raised `aiohttp_socks.ProxyError`, which the checker did not
-  catch. One bad proxy could stop the whole run. It is now caught and the
-  proxy is marked dead like any other failure.
+  catch. The initial handshake now handles this error. This change does not
+  cover the later HTTPS verification step.
 
 ### Added
+
 - Live proxy tests: tiny in-process HTTP, SOCKS4 and SOCKS5 servers that do a
-  real handshake, so the checker, anonymity probe and target filter are
-  exercised end to end without the network. Adapted from pull request 1 by
-  beatzip.
-- 72 more live, parseable sources taken from pull request 1, verified
-  reachable at merge time. Catalog is now 214 unique sources.
+  real handshake. The final HTTPS decision is simulated by the test suite.
+  Adapted from pull request 1 by beatzip.
+- 72 catalog entries from pull request 1, bringing the total to 214 distinct
+  URLs. This count does not indicate current availability.
 - Test that the source catalogue contains no duplicate URLs.
 
 ## [3.4.5] - 2026-12-18
 
 ### Fixed
+
 - HTTPS verification no longer requires the exit IP to equal the proxy's own
   address. Chained proxies exit as another public IP and were wrongly rejected.
   It now only rejects our own IP and Cloudflare edge addresses.
@@ -33,6 +35,7 @@ All notable changes to this project are documented here. The format follows
 ## [3.4.4] - 2026-12-18
 
 ### Fixed
+
 - Proxies that break HTTPS are no longer saved. Many free "proxies" intercept
   TLS: they answer plain HTTP with their own address but every HTTPS request
   through them fails with a certificate error (or is served by the interceptor).
@@ -44,6 +47,7 @@ All notable changes to this project are documented here. The format follows
 ## [3.4.3] - 2026-12-18
 
 ### Fixed
+
 - Speed: the "Tries" setting was never used, so every dead proxy burned the
   whole 6 second timeout cycling through seven judges. A proxy now stops
   after retries+1 tries (each at most 1.5 seconds). Measured on a live
@@ -57,6 +61,7 @@ All notable changes to this project are documented here. The format follows
 ## [3.4.2] - 2026-12-18
 
 ### Fixed
+
 - Fake "proxies" are no longer saved. Many entries are actually Cloudflare
   edge servers on port 80 that answer the check themselves and report the
   user's own IP (or a Cloudflare address) instead of a real proxy exit. The
@@ -65,11 +70,13 @@ All notable changes to this project are documented here. The format follows
   from a list that reported 1,567 working left 27 that really work.
 
 ### Changed
+
 - Port check faster (3.4.1), judge attempt capped, live working counter fixed.
 
 ## [3.4.1] - 2026-12-18
 
 ### Fixed
+
 - Live dashboard working count and hit rate now update during the check.
   They were stuck at 0 because the TUI fed its own value back to itself and
   the plain dashboard only read results after the run ended.
@@ -83,12 +90,14 @@ All notable changes to this project are documented here. The format follows
 ## [3.4.0] - 2026-12-18
 
 ### Added
+
 - 21 new sources, all checked live and returning proxies: proxy-list.download
   (4), proxylist-to (3), Anonym0usWork1221 (3), B4RC0DE-TM (3), rdavydov (3),
   TuanMinPay (3), themiralay (1), clarketm combined (1). The catalog now has
   136 sources (67 HTTP, 32 SOCKS4, 37 SOCKS5) from 50 providers, all alive.
 
 ### Changed
+
 - README rewritten in plain English for newcomers: what it does, easy start,
   where files go, providers, presets, how the test works.
 - README now links the Windows .exe download on the release page.
@@ -98,12 +107,14 @@ All notable changes to this project are documented here. The format follows
   land in the current folder.
 
 ### Fixed
+
 - Release workflow smoke-tests the built exe and writes friendly release
   notes.
 
 ## [3.3.0] - 2026-12-18
 
 ### Added
+
 - **Live output folder.** Each run creates its own folder under `output/`
   (`output/run_<date_time>/`). Every working proxy is appended to
   `results.jsonl` and `working_<proto>.txt` and flushed the moment it is
@@ -112,6 +123,7 @@ All notable changes to this project are documented here. The format follows
 - `RawWriter` does the same for scrape-only mode (`raw_<proto>.txt`).
 
 ### Changed
+
 - Default output directory is now `output/` instead of the current folder.
 - README rewritten with badges, a features list, live-output docs and the
   current CLI.
@@ -119,6 +131,7 @@ All notable changes to this project are documented here. The format follows
 ## [3.2.0] - 2026-12-17
 
 ### Changed
+
 - **Simpler menu.** The wizard is now one arrow-key menu:
   Scrape + validate / Scrape only / Validate a file / Providers / Settings /
   Quit. Providers and Settings open their own screens and come back.
@@ -128,6 +141,7 @@ All notable changes to this project are documented here. The format follows
   simple tables remain.
 
 ### Removed
+
 - `setup.bat`, `setup.sh` (replaced by `start.bat`, `start.sh`)
 - `scripts/make_preview.py` and `preview.gif`
 - dead helpers: `sources_by_protocol`, `all_targets`, `parse_file`,
@@ -135,12 +149,14 @@ All notable changes to this project are documented here. The format follows
 - the unused `include_extra` parameter across the scrape pipeline
 
 ### Fixed
+
 - Config parser no longer stores a `None` table name (pyright error).
 - Tests updated for the new menu flow.
 
 ## [3.1.1] - Unreleased
 
 ### Added
+
 - **TCP prefilter before the real check.** Every scraped candidate is first
   probed for a live TCP port (1,500 concurrent, 0.7s timeout). On a typical
   330k scrape that removes ~92% of dead entries in a few seconds, so the real
@@ -155,6 +171,7 @@ All notable changes to this project are documented here. The format follows
   timing ratio is not thrown away for a 20 ms difference.
 
 ### Fixed
+
 - Asyncio `ConnectionResetError` tracebacks on Windows are suppressed.
 - The live dashboard no longer disappears after the wizard (it was being
   switched off by the wizard namespace).
@@ -163,11 +180,13 @@ All notable changes to this project are documented here. The format follows
   next judge before being rejected.
 
 ### Removed
+
 - REVIEW.md scratch file, section divider comment banners.
 
 ## [3.1.0] - Unreleased
 
 ### Added
+
 - **Provider selection.** Sources are grouped into providers (proxifly,
   monosans, proxyscrape, ...). `--providers` limits a scrape to named
   providers (comma list or `*` wildcards), `--list-providers` prints each
@@ -182,6 +201,7 @@ All notable changes to this project are documented here. The format follows
 - `--list-providers` command.
 
 ### Fixed
+
 - Anonymity: any X-Forwarded-For style header without our IP is now
   classified anonymous rather than transparent; header probe falls back to
   httpbingo.org and accepts list-shaped header values.
@@ -194,6 +214,7 @@ All notable changes to this project are documented here. The format follows
 ## [3.0.1] - Unreleased
 
 ### Fixed
+
 - **HTTP checks now go through the proxy.** `_connector_for` returned a bare
   `TCPConnector`, so every HTTP proxy was validated against a direct connection
   and a dead address was reported as working. Same bug fixed in the anonymity
@@ -224,14 +245,15 @@ All notable changes to this project are documented here. The format follows
   rotated per worker; geo lookups are rate-limited to 45/min.
 
 ### Changed
+
 - Default preset is `balanced` (was `recommended`), matching the README.
 - `Python 3.9` compatibility restored: removed `slots=True` from dataclasses.
 - Tests: 79 (was 61), including real local HTTP proxy regression tests.
 
 ## [3.0.0] - 2026-XX-XX
 
-
 ### Changed
+
 - **Complete rewrite**. The codebase is now a properly modular Python package
   under ``proxy_scraper/`` with type hints throughout.
 - **Pure asyncio I/O.** The checker and scraper now use ``aiohttp`` instead of
@@ -244,6 +266,7 @@ All notable changes to this project are documented here. The format follows
 - **CLI via argparse**, with non-interactive mode for automation / CI.
 
 ### Added
+
 - **Anonymity classification** (transparent / anonymous / elite) via
   ``httpbin.org/headers`` probing.
 - **Country lookup** via ip-api.com batch endpoint (only for the working
@@ -256,6 +279,7 @@ All notable changes to this project are documented here. The format follows
 - **CI workflow** running tests on Python 3.9-3.12 + ruff + mypy.
 
 ### Removed
+
 - Multiprocess + thread hybrid (replaced by asyncio + semaphore).
 - ``sources.py`` global dict (replaced by typed ``Source`` dataclass catalog).
 
