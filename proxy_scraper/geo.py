@@ -8,7 +8,7 @@ import aiohttp
 _BATCH_URL = "http://ip-api.com/batch"
 _FIELDS = "status,countryCode,query"
 _BATCH_SIZE = 100
-_RATE_LIMIT_PER_MINUTE = 45
+_RATE_LIMIT_PER_MINUTE = 15
 
 
 class _RateLimiter:

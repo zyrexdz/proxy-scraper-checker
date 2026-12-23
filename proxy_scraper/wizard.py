@@ -9,14 +9,15 @@ from rich.text import Text
 
 from . import keys, menu, theme
 from .cli import PRESETS
+from .config import FORMATS
 from .filter import DEFAULT_TARGETS
 from .protocols import ALL_PROTOCOLS, Protocol
 from .providers import provider_stats
 
-_VALID_FORMATS = ["txt", "txt-url", "json", "csv", "combined"]
+_VALID_FORMATS = FORMATS
 _FORMAT_DETAILS = {
     "txt": "just ip:port, one file per protocol",
-    "txt-url": "socks5://user:pass@ip:port style",
+    "txt-url": "scheme and address only",
     "json": "with latency, country, anonymity",
     "csv": "for spreadsheets",
     "combined": "one txt with all protocols mixed",
@@ -47,7 +48,6 @@ def _line(console: Console, state: _State) -> None:
 
 
 def _summary(state: _State) -> Text:
-    g = theme.glyphs()
     line = Text()
     pieces = [
         ("protocols", ", ".join(p.value for p in state.protocols) or "none"),
@@ -59,9 +59,9 @@ def _summary(state: _State) -> Text:
     ]
     for index, (name, value) in enumerate(pieces):
         if index:
-            line.append(f"  {g['dot']}  ", style=theme.DIM)
-        line.append(f"{name} ", style=theme.MUTED)
-        line.append(value, style=theme.WHITE)
+            line.append("\n" if index == 3 else "    ")
+        line.append(f"{name.title()} ", style=theme.MUTED)
+        line.append(value, style=theme.CYAN if value != "off" else theme.MUTED)
     return line
 
 
@@ -149,7 +149,7 @@ def _pick_providers(console: Console, state: _State) -> None:
     state.providers = [stats[i].name for i in sorted(selected)] or None
 
 
-def _pick_protocols(console: Console, state: _State) -> None:
+def _pick_protocols(console: Console, state: _State) -> bool:
     choices = [menu.Choice(p.label) for p in ALL_PROTOCOLS]
     picked = menu.choose(
         console,
@@ -161,12 +161,13 @@ def _pick_protocols(console: Console, state: _State) -> None:
         fallback_default="1,2,3",
     )
     if picked is None:
-        return
+        return False
     indexes = picked if isinstance(picked, list) else [picked]
     state.protocols = [ALL_PROTOCOLS[i] for i in indexes] or list(ALL_PROTOCOLS)
+    return True
 
 
-def _pick_formats(console: Console, state: _State) -> None:
+def _pick_formats(console: Console, state: _State) -> bool:
     choices = [menu.Choice(fmt, detail=_FORMAT_DETAILS[fmt]) for fmt in _VALID_FORMATS]
     picked = menu.choose(
         console,
@@ -178,12 +179,13 @@ def _pick_formats(console: Console, state: _State) -> None:
         fallback_default="1",
     )
     if picked is None:
-        return
+        return False
     indexes = picked if isinstance(picked, list) else [picked]
     state.formats = [_VALID_FORMATS[i] for i in indexes] or ["txt"]
+    return True
 
 
-def _pick_preset(console: Console, state: _State) -> None:
+def _pick_preset(console: Console, state: _State) -> bool:
     rows = [
         ("ultimate", "ULTIMATE", "fast only, 3s timeout, 1.5s max ping"),
         ("balanced", "BALANCED", "normal, 6s timeout, 3.5s max ping"),
@@ -201,12 +203,12 @@ def _pick_preset(console: Console, state: _State) -> None:
         fallback_default="2",
     )
     if index is None:
-        return
+        return False
     chosen = rows[index if isinstance(index, int) else 1][0]
     if chosen != "custom":
         state.preset_name = chosen
         state.preset_values = dict(PRESETS[chosen])
-        return
+        return True
     state.preset_name = "custom"
     threads = IntPrompt.ask("threads", default=800)
     timeout = FloatPrompt.ask("timeout per check in seconds", default=8.0)
@@ -218,6 +220,7 @@ def _pick_preset(console: Console, state: _State) -> None:
         "retries": retries,
         "concurrency": threads,
     }
+    return True
 
 
 def _pick_filter(console: Console, state: _State) -> None:
@@ -287,10 +290,8 @@ def _settings(console: Console, state: _State) -> None:
             state.enrich = not state.enrich
 
 
-def _ask_protocols_and_formats(console: Console, state: _State) -> None:
-    _pick_protocols(console, state)
-    _pick_formats(console, state)
-    _pick_preset(console, state)
+def _ask_protocols_and_formats(console: Console, state: _State) -> bool:
+    return _pick_protocols(console, state) and _pick_formats(console, state) and _pick_preset(console, state)
 
 
 def run_wizard(console: Console, *, default_out_dir: Path | None = None) -> dict:
@@ -312,9 +313,11 @@ def run_wizard(console: Console, *, default_out_dir: Path | None = None) -> dict
             menu.Choice("Quit"),
         ]
         index = menu.choose(
-            console, "What do you want to do?", choices, fallback_prompt="number", fallback_default="1"
+            console, "What do you want to do?", choices, fallback_prompt="Choice", fallback_default="6"
         )
-        choice = index if isinstance(index, int) else 0
+        if not isinstance(index, int):
+            return {"__quit__": True}
+        choice = index
         if choice == 3:
             _pick_providers(console, state)
             continue
@@ -324,14 +327,16 @@ def run_wizard(console: Console, *, default_out_dir: Path | None = None) -> dict
         if choice == 5:
             return {"__quit__": True}
         action = ("run", "scrape", "check")[choice]
-        if action in ("run", "scrape"):
-            _ask_protocols_and_formats(console, state)
+        if action in ("run", "scrape") and not _ask_protocols_and_formats(console, state):
+            continue
         if action == "check":
             path = _prompt_input_file(console)
             if path is None:
                 return {"__quit__": True}
             state.input_file = path
-        if not Confirm.ask("start now?", default=True):
+        if state.enrich and action != "scrape":
+            console.print("Tags share addresses with external services over HTTP.", style=theme.AMBER)
+        if not Confirm.ask("Start now?", console=console, default=False):
             return {"__quit__": True}
         return {
             "action": action,
@@ -352,7 +357,7 @@ def wizard_to_namespace(plan: dict) -> argparse.Namespace:
     ns = argparse.Namespace()
     ns.no_color = False
     ns.non_interactive = False
-    ns.config = Path("config.toml")
+    ns.config = None
     ns.out_dir = plan["out_dir"]
     ns.output_format = plan["formats"]
     ns.protocol = [p.value for p in plan["protocols"]]

@@ -3,7 +3,24 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 3.4.6rc1 - 2026-12-23
+
+### Changed
+
+- New exports leave out usernames and passwords. Old files stay as they are.
+- The live log is now `preliminary.jsonl` instead of `results.jsonl`. Live
+  text files also start with `preliminary_`. Final exports keep their names.
+- Runs started in the same second now get separate folders. If a write fails,
+  the previous final file stays in place.
+- Escape backs out of the menu. Starting a run now takes an explicit yes.
+- Invalid settings produce an error. Remove the unused `types`,
+  `checker.two_sample` and `output.combined` keys from older configs.
+- List downloads require HTTPS, check certificates and refuse redirects.
+
+### Known bugs
+
+- Scrape-only can crash when it first tries to save a result.
+- SOCKS4 and SOCKS5 checks can stop with `Session is closed`.
 
 ### Fixed
 

@@ -8,7 +8,7 @@ else
     PY="${PYTHON_BIN:-python3}"
 fi
 
-if ! "$PY" -c "import aiohttp, aiohttp_socks, rich" >/dev/null 2>&1; then
+if ! "$PY" -c "import aiohttp, aiohttp_socks, rich, proxy_scraper.config" >/dev/null 2>&1; then
     echo "Installing dependencies..."
     "$PY" -m pip install -q -r requirements.txt
 fi

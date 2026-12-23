@@ -40,7 +40,7 @@ def _enable_windows_vt() -> bool:
 
 def _build_console() -> Console:
     if sys.platform == "win32":
-        return Console(legacy_windows=not _enable_windows_vt(), force_terminal=True)
+        return Console(legacy_windows=not _enable_windows_vt())
     return Console()
 
 

@@ -42,14 +42,14 @@ async def _fetch_one(
     timeout: float,
     health: SourceHealthBook,
 ) -> set[Proxy]:
-    if health.is_stale(source):
+    if not source.url.lower().startswith("https://") or health.is_stale(source):
         return set()
     try:
         async with session.get(
             source.url,
             headers=_pick_headers(source),
             timeout=aiohttp.ClientTimeout(total=timeout),
-            allow_redirects=True,
+            allow_redirects=False,
         ) as resp:
             if resp.status != 200:
                 health.record_failure(source)
@@ -90,7 +90,7 @@ async def scrape(
     completed = 0
     lock = asyncio.Lock()
 
-    connector = aiohttp.TCPConnector(limit=concurrency, ttl_dns_cache=300, ssl=False)
+    connector = aiohttp.TCPConnector(limit=concurrency, ttl_dns_cache=300)
     async with aiohttp.ClientSession(connector=connector) as session:
         sem = asyncio.Semaphore(concurrency)
 
