@@ -17,6 +17,9 @@ import aiohttp
 from .parser import Proxy, parse
 from .protocols import Protocol
 from .sources import Source, SourceHealthBook
+from .utils import TRANSPORT_ERRORS, read_body
+
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
 _USER_AGENTS: tuple[str, ...] = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -41,29 +44,46 @@ async def _fetch_one(
     *,
     timeout: float,
     health: SourceHealthBook,
+    max_bytes: int = MAX_RESPONSE_BYTES,
 ) -> set[Proxy]:
     if not source.url.lower().startswith("https://") or health.is_stale(source):
         return set()
+    method = source.method.upper()
+    headers = _pick_headers(source)
+    client_timeout = aiohttp.ClientTimeout(total=timeout)
     try:
-        async with session.get(
-            source.url,
-            headers=_pick_headers(source),
-            timeout=aiohttp.ClientTimeout(total=timeout),
-            allow_redirects=False,
-        ) as resp:
+        if method == "GET":
+            request = session.get(
+                source.url,
+                headers=headers,
+                timeout=client_timeout,
+                allow_redirects=False,
+            )
+        else:
+            request = session.request(
+                method,
+                source.url,
+                headers=headers,
+                timeout=client_timeout,
+                allow_redirects=False,
+            )
+        async with request as resp:
             if resp.status != 200:
                 health.record_failure(source)
                 return set()
-            text = await resp.text(errors="ignore")
-    except (asyncio.TimeoutError, aiohttp.ClientError):
+            body = await read_body(resp, max_bytes)
+            if len(body) > max_bytes:
+                health.record_failure(source)
+                return set()
+    except TRANSPORT_ERRORS:
         health.record_failure(source)
         return set()
 
-    if not text:
+    if not body:
         health.record_failure(source)
         return set()
 
-    parsed = parse(text, expected=source.protocol)
+    parsed = parse(body.decode("utf-8", "ignore"), expected=source.protocol)
     if parsed:
         health.record_success(source, count=len(parsed))
     else:
@@ -80,37 +100,44 @@ async def scrape(
     progress_cb: Callable[[int, int, int], None] | None = None,
     on_source: Callable[[Source, set[Proxy]], None] | None = None,
 ) -> dict[Protocol, set[Proxy]]:
-    sources = tuple(sources)
-    if not sources:
+    source_list = tuple(sources)
+    if not source_list:
         return {}
 
-    health = health or SourceHealthBook(auto_load=False)
+    book = health or SourceHealthBook(auto_load=False)
     out: dict[Protocol, set[Proxy]] = {}
-    total = len(sources)
+    total = len(source_list)
     completed = 0
+    found = 0
     lock = asyncio.Lock()
 
-    connector = aiohttp.TCPConnector(limit=concurrency, ttl_dns_cache=300)
+    connector = aiohttp.TCPConnector(limit=max(1, concurrency), ttl_dns_cache=300)
     async with aiohttp.ClientSession(connector=connector) as session:
-        sem = asyncio.Semaphore(concurrency)
+        sem = asyncio.Semaphore(max(1, concurrency))
 
         async def run(src: Source) -> set[Proxy]:
-            nonlocal completed
+            nonlocal completed, found
             async with sem:
-                proxies = await _fetch_one(session, src, timeout=timeout, health=health)
+                proxies = await _fetch_one(session, src, timeout=timeout, health=book)
             async with lock:
                 completed += 1
+                fresh = proxies.difference(out.setdefault(src.protocol, set()))
+                if fresh:
+                    out[src.protocol].update(fresh)
+                    found += len(fresh)
                 if on_source is not None and proxies:
                     on_source(src, proxies)
                 if progress_cb is not None:
-                    found = sum(len(v) for v in out.values()) + len(proxies)
                     progress_cb(completed, total, found)
             return proxies
 
-        tasks = [asyncio.create_task(run(s)) for s in sources]
-        results = await asyncio.gather(*tasks, return_exceptions=False)
-
-        for src, proxies in zip(sources, results):
-            out.setdefault(src.protocol, set()).update(proxies)
+        tasks = [asyncio.create_task(run(src)) for src in source_list]
+        try:
+            await asyncio.gather(*tasks, return_exceptions=False)
+        except BaseException:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
 
     return out

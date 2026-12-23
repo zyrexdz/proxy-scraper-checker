@@ -24,10 +24,13 @@ def test_no_credentials_on_disk_or_in_display(tmp_path: Path) -> None:
         raw.add(Protocol.HTTP, [proxy])
         assert len(write_all([row], formats=formats, out_dir=live.dir)) == 5
     files = [p for p in tmp_path.rglob("*") if p.is_file()]
-    assert len(files) == 8
+    assert len(files) == 10
     for value in [str(proxy), repr(row), str(row.to_dict()), *(p.read_text() for p in files)]:
         assert "private-" not in value
-        assert proxy.ip in value
+    data_files = [p for p in files if p.name != "run.json"]
+    assert data_files
+    for path in data_files:
+        assert proxy.ip in path.read_text(encoding="utf-8")
 
 
 def test_run_isolation(tmp_path, monkeypatch):

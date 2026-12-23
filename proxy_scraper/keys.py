@@ -122,12 +122,7 @@ class KeyReader:
         if not data:
             raise EOFError
         if data == b"\x1b":
-            fd = sys.stdin.fileno()
-            if not select.select([fd], [], [], 0.05)[0] or os.read(fd, 1) != b"[":
-                return ESCAPE
-            if not select.select([fd], [], [], 0.05)[0]:
-                return ESCAPE
-            return _POSIX_KEY_MAP.get(os.read(fd, 1).decode("ascii", "ignore"), ESCAPE)
+            return self._read_escape()
         if data in (b"\r", b"\n"):
             return ENTER
         if data == b" ":
@@ -137,3 +132,15 @@ class KeyReader:
         if data == b"\t":
             return TAB
         return data.decode("utf-8", "ignore")
+
+    def _read_escape(self) -> str:
+        fd = sys.stdin.fileno()
+        if not select.select([fd], [], [], 0.05)[0]:
+            return ESCAPE
+        second = os.read(fd, 1)
+        if second != b"[":
+            return ESCAPE
+        if not select.select([fd], [], [], 0.05)[0]:
+            return ESCAPE
+        final = os.read(fd, 1).decode("ascii", "ignore")
+        return _POSIX_KEY_MAP.get(final, ESCAPE)

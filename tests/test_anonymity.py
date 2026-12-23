@@ -61,4 +61,6 @@ async def test_elite_when_no_identifying_headers(monkeypatch: pytest.MonkeyPatch
 
 
 def test_anonymity_rank_ordering() -> None:
-    assert Anonymity.ELITE.rank > Anonymity.ANONYMOUS.rank > Anonymity.TRANSPARENT.rank > Anonymity.UNKNOWN.rank
+    assert (
+        Anonymity.ELITE.rank > Anonymity.ANONYMOUS.rank > Anonymity.TRANSPARENT.rank > Anonymity.UNKNOWN.rank
+    )

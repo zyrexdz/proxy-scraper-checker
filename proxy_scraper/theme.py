@@ -128,17 +128,21 @@ def provider_table(
     widget.add_column("Provider", no_wrap=True)
     widget.add_column("Src", justify="right", style=CYAN)
     widget.add_column("Protocols", style=MUTED)
-    widget.add_column("Last known", justify="right", style=AMBER)
+    widget.add_column("Rows last seen", justify="right", style=AMBER)
+    widget.add_column("When", justify="right", style=MUTED)
+
+    from .providers import age_text
 
     for index, stat in enumerate(stats):
         active = cursor is not None and index == cursor
         pointer = Text("> " if active else "  ", style=GREEN if active else MUTED)
         name = Text(stat.name, style=f"bold {GREEN}" if active else WHITE)
-        est = f"{stat.estimated:,}" if stat.estimated_known else "-"
+        rows = f"{stat.seen_rows:,}" if stat.known_sources else "-"
+        when = age_text(stat.seen_at) if stat.known_sources else "-"
         cells: list[Text | str] = [pointer]
         if show_marks:
             ticked = index in (selected or set())
             cells.append(Text("[x] " if ticked else "[ ] ", style=GREEN if ticked else MUTED))
-        cells += [name, str(len(stat.sources)), " ".join(stat.protocols), est]
+        cells += [name, str(len(stat.sources)), " ".join(stat.protocols), rows, when]
         widget.add_row(*cells)
     return widget

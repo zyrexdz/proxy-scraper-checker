@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import fnmatch
+import time
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
@@ -14,6 +15,7 @@ _PROVIDER_ALIASES = {
     "imtaqin.id": "imtaqin",
     "pubproxy.com": "pubproxy",
     "hproxy-com": "hproxy",
+    "hproxy.com": "hproxy",
     "databay-labs": "databay",
     "proxygenerator1": "proxygenerator",
     "freshfreeproxylist.wordpress.com": "freshfreeproxylist",
@@ -26,23 +28,27 @@ _PROVIDER_ALIASES = {
     "papaproxy.net": "papaproxy",
     "cyber-gateway.net": "cyber-gateway",
     "fineproxy.org": "fineproxy",
+    "proxmint": "proxmint",
+    "proxmint.com": "proxmint",
 }
 
 
 def provider_of(source: Source) -> str:
-    host = urlparse(source.url).hostname or ""
-    host = host.removeprefix("www.")
+    parsed = urlparse(source.url)
+    host = (parsed.hostname or "").lower().removeprefix("www.")
     if host in _PROVIDER_ALIASES:
         return _PROVIDER_ALIASES[host]
-    if host == "raw.githubusercontent.com":
-        parts = urlparse(source.url).path.strip("/").split("/")
+    if host in ("raw.githubusercontent.com", "github.com"):
+        parts = parsed.path.strip("/").split("/")
         owner = parts[0] if parts else host
+        if owner.lower() == "wiki" and len(parts) > 1:
+            owner = parts[1]
         return _PROVIDER_ALIASES.get(owner.lower(), owner.lower())
     if host == "cdn.jsdelivr.net":
-        parts = urlparse(source.url).path.strip("/").split("/")
+        parts = parsed.path.strip("/").split("/")
         owner = parts[1] if len(parts) > 1 else host
         return _PROVIDER_ALIASES.get(owner.lower(), owner.lower())
-    return _PROVIDER_ALIASES.get(host.lower(), host.lower()) or "unknown"
+    return _PROVIDER_ALIASES.get(host, host) or "unknown"
 
 
 @dataclass(frozen=True)
@@ -60,8 +66,17 @@ class ProviderStat:
     name: str
     sources: tuple[Source, ...]
     protocols: tuple[str, ...]
-    estimated: int
-    estimated_known: bool
+    seen_rows: int
+    seen_at: float
+    known_sources: int
+
+    @property
+    def estimated(self) -> int:
+        return self.seen_rows
+
+    @property
+    def estimated_known(self) -> bool:
+        return self.known_sources > 0
 
 
 def providers() -> dict[str, Provider]:
@@ -97,23 +112,26 @@ def provider_stats(
 
     stats: list[ProviderStat] = []
     for name, sources in grouped.items():
-        estimated = 0
-        known = False
+        rows = 0
+        stamp = 0.0
+        known = 0
         for source in sources:
             record = book.get(source)
             if record.successes > 0:
-                known = True
-                estimated += record.last_seen_count
+                known += 1
+                rows += record.last_seen_count
+                stamp = max(stamp, record.last_success_ts)
         stats.append(
             ProviderStat(
                 name=name,
                 sources=tuple(sources),
                 protocols=_protocol_order([s.protocol.value for s in sources]),
-                estimated=estimated,
-                estimated_known=known,
+                seen_rows=rows,
+                seen_at=stamp,
+                known_sources=known,
             )
         )
-    stats.sort(key=lambda item: (-item.estimated, item.name))
+    stats.sort(key=lambda item: (-item.seen_rows, item.name))
     return stats
 
 
@@ -164,3 +182,23 @@ def parse_provider_list(raw: str | None) -> list[str] | None:
     if any(item.lower() in ("all", "*") for item in cleaned):
         return None
     return expand_provider_patterns(cleaned)
+
+
+def selection_mode(raw: str | None) -> str:
+    """Tell 'all', 'unspecified' and 'picked' apart."""
+    if raw is None:
+        return "unspecified"
+    if any(part.strip().lower() in ("all", "*") for part in raw.split(",")):
+        return "all"
+    return "picked"
+
+
+def age_text(timestamp: float, *, now: float | None = None) -> str:
+    if not timestamp:
+        return "-"
+    delta = max(0.0, (now or time.time()) - timestamp)
+    if delta < 3600:
+        return f"{int(delta // 60)}m ago"
+    if delta < 86400:
+        return f"{int(delta // 3600)}h ago"
+    return f"{int(delta // 86400)}d ago"

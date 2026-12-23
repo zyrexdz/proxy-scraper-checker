@@ -16,4 +16,5 @@ if errorlevel 1 (
 )
 
 %PY% main.py %*
-endlocal
+set "CODE=%errorlevel%"
+endlocal & exit /b %CODE%

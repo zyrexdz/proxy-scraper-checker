@@ -1,16 +1,3 @@
-"""Output writers.
-
-Persists the validated proxy set in the user's chosen format(s). Each format
-has trade-offs:
-
-    - txt        compact, human-readable, what every existing tool consumes
-    - txt-url    same line count, but `protocol://ip:port` is what
-                 modern HTTP clients expect (curl --proxy, requests, mitmproxy)
-    - json       metadata per proxy - best for piping into other tools and
-                 for post-run analysis
-    - csv        spreadsheet-friendly, easy to filter by country/anonymity
-"""
-
 from __future__ import annotations
 
 import csv
@@ -23,13 +10,27 @@ from tempfile import NamedTemporaryFile
 from typing import IO
 
 from .checker import CheckResult
+from .parser import Proxy
 from .protocols import Protocol
+
+CSV_FIELDS = (
+    "ip",
+    "port",
+    "protocol",
+    "verified",
+    "reason",
+    "latency_ms",
+    "samples",
+    "country",
+    "country_of",
+    "anonymity",
+)
 
 
 @contextmanager
 def _atomic_file(path: Path) -> Iterator[IO[str]]:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = None
+    tmp: Path | None = None
     try:
         with NamedTemporaryFile(
             mode="w", encoding="utf-8", newline="", dir=path.parent, delete=False
@@ -50,13 +51,16 @@ def _today_name(stem: str, ext: str, out_dir: Path | None) -> Path:
     return _default_dir(out_dir) / f"{stem}_{date.today().isoformat()}.{ext}"
 
 
+def _accepted(results: Iterable[CheckResult]) -> Iterator[CheckResult]:
+    for result in results:
+        if result.ok:
+            yield result
+
+
 def write_txt(results: Iterable[CheckResult], out_dir: Path | None = None) -> list[Path]:
-    """Write one file per protocol: ``working_<proto>_<date>.txt``."""
-    bucket: dict[Protocol, list[str]] = {}
-    for r in results:
-        if not r.ok:
-            continue
-        bucket.setdefault(r.protocol, []).append(str(r.proxy))
+    bucket: dict[Protocol, set[str]] = {}
+    for r in _accepted(results):
+        bucket.setdefault(r.protocol, set()).add(str(r.proxy))
 
     out: list[Path] = []
     for proto, addrs in bucket.items():
@@ -64,21 +68,15 @@ def write_txt(results: Iterable[CheckResult], out_dir: Path | None = None) -> li
             continue
         path = _today_name(f"working_{proto.label.lower()}", "txt", out_dir)
         with _atomic_file(path) as fh:
-            fh.write("\n".join(sorted(set(addrs))) + "\n")
+            fh.write("\n".join(sorted(addrs)) + "\n")
         out.append(path)
     return out
 
 
 def write_txt_url(results: Iterable[CheckResult], out_dir: Path | None = None) -> list[Path]:
-    """Write one file per protocol: ``working_<proto>_url_<date>.txt``.
-
-    Format: ``socks5://1.2.3.4:1080`` per line.
-    """
-    bucket: dict[Protocol, list[str]] = {}
-    for r in results:
-        if not r.ok:
-            continue
-        bucket.setdefault(r.protocol, []).append(r.proxy.with_auth().to_url(r.protocol))
+    bucket: dict[Protocol, set[str]] = {}
+    for r in _accepted(results):
+        bucket.setdefault(r.protocol, set()).add(r.proxy.with_auth().to_url(r.protocol))
 
     out: list[Path] = []
     for proto, urls in bucket.items():
@@ -92,42 +90,48 @@ def write_txt_url(results: Iterable[CheckResult], out_dir: Path | None = None) -
 
 
 def write_json(results: Iterable[CheckResult], out_dir: Path | None = None) -> list[Path]:
-    """Write a single JSON file with full metadata per proxy."""
-    data = [r.to_dict() for r in results if r.ok]
-    if not data:
+    accepted = list(_accepted(results))
+    if not accepted:
         return []
     path = _today_name("working_all", "json", out_dir)
     with _atomic_file(path) as fh:
-        json.dump(data, fh, indent=2, ensure_ascii=False)
+        fh.write("[")
+        for index, result in enumerate(accepted):
+            if index:
+                fh.write(",")
+            fh.write("\n  " + json.dumps(result.to_dict(), ensure_ascii=False))
+        fh.write("\n]\n")
     return [path]
 
 
 def write_csv(results: Iterable[CheckResult], out_dir: Path | None = None) -> list[Path]:
-    """Write a single CSV file with header row."""
-    rows = [r.to_dict() for r in results if r.ok]
-    if not rows:
-        return []
+    rows = (r.to_dict() for r in _accepted(results))
     path = _today_name("working_all", "csv", out_dir)
-    fieldnames = ["ip", "port", "protocol", "user", "passwd", "latency_ms", "country", "anonymity"]
+    written = 0
     with _atomic_file(path) as fh:
-        writer = csv.DictWriter(fh, fieldnames=fieldnames, extrasaction="ignore")
+        writer = csv.DictWriter(fh, fieldnames=list(CSV_FIELDS), extrasaction="ignore")
         writer.writeheader()
-        writer.writerows(rows)
+        for row in rows:
+            writer.writerow(row)
+            written += 1
+    if not written:
+        path.unlink(missing_ok=True)
+        return []
     return [path]
 
 
 def write_combined(results: Iterable[CheckResult], out_dir: Path | None = None) -> list[Path]:
-    """Write a single TXT file with every working proxy, all protocols mixed."""
-    lines = sorted({str(r.proxy) for r in results if r.ok})
+    lines: set[str] = set()
+    for r in _accepted(results):
+        lines.add(f"{r.protocol.scheme}://{r.proxy.with_auth().to_url(r.protocol).split('://', 1)[1]}")
     if not lines:
         return []
     path = _today_name("working_all", "txt", out_dir)
     with _atomic_file(path) as fh:
-        fh.write("\n".join(lines) + "\n")
+        fh.write("\n".join(sorted(lines)) + "\n")
     return [path]
 
 
-# Format registry - used by the CLI to map user-friendly names to writers.
 WRITERS = {
     "txt": write_txt,
     "txt-url": write_txt_url,
@@ -137,12 +141,83 @@ WRITERS = {
 }
 
 
+def write_unverified(
+    rows: Iterable[tuple[Protocol, Proxy]], *, formats: list[str], out_dir: Path | None = None
+) -> list[Path]:
+    """Write scraped but untested rows under an explicit ``unverified_`` name."""
+    items = list(rows)
+    if not items:
+        return []
+    written: list[Path] = []
+    if "txt" in formats:
+        bucket: dict[Protocol, set[str]] = {}
+        for proto, proxy in items:
+            bucket.setdefault(proto, set()).add(str(proxy))
+        for proto, addrs in bucket.items():
+            path = _today_name(f"unverified_{proto.label.lower()}", "txt", out_dir)
+            with _atomic_file(path) as fh:
+                fh.write("\n".join(sorted(addrs)) + "\n")
+            written.append(path)
+    if "txt-url" in formats:
+        bucket_url: dict[Protocol, set[str]] = {}
+        for proto, proxy in items:
+            bucket_url.setdefault(proto, set()).add(proxy.with_auth().to_url(proto))
+        for proto, urls in bucket_url.items():
+            path = _today_name(f"unverified_{proto.label.lower()}_url", "txt", out_dir)
+            with _atomic_file(path) as fh:
+                fh.write("\n".join(sorted(urls)) + "\n")
+            written.append(path)
+    if "json" in formats:
+        path = _today_name("unverified_all", "json", out_dir)
+        with _atomic_file(path) as fh:
+            fh.write("[")
+            for index, (proto, proxy) in enumerate(items):
+                if index:
+                    fh.write(",")
+                record = {
+                    "ip": proxy.ip,
+                    "port": proxy.port,
+                    "protocol": proto.value,
+                    "verified": False,
+                    "reason": "scrape-only",
+                    "latency_ms": None,
+                    "country": "",
+                    "anonymity": "unknown",
+                }
+                fh.write("\n  " + json.dumps(record, ensure_ascii=False))
+            fh.write("\n]\n")
+        written.append(path)
+    if "csv" in formats:
+        path = _today_name("unverified_all", "csv", out_dir)
+        with _atomic_file(path) as fh:
+            writer = csv.DictWriter(fh, fieldnames=list(CSV_FIELDS), extrasaction="ignore")
+            writer.writeheader()
+            for proto, proxy in items:
+                writer.writerow(
+                    {
+                        "ip": proxy.ip,
+                        "port": proxy.port,
+                        "protocol": proto.value,
+                        "verified": False,
+                        "reason": "scrape-only",
+                        "country": "",
+                        "anonymity": "unknown",
+                    }
+                )
+        written.append(path)
+    if "combined" in formats:
+        path = _today_name("unverified_all", "txt", out_dir)
+        lines = sorted({f"{proto.scheme}://{proxy}" for proto, proxy in items})
+        with _atomic_file(path) as fh:
+            fh.write("\n".join(lines) + "\n")
+        written.append(path)
+    return written
+
+
 def write_all(
     results: Iterable[CheckResult], *, formats: list[str], out_dir: Path | None = None
 ) -> list[Path]:
-    """Invoke each requested writer and return the combined list of files written."""
     written: list[Path] = []
-    results = list(results)
     for fmt in formats:
         writer = WRITERS.get(fmt)
         if writer is None:

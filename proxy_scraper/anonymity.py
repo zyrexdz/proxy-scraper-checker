@@ -1,13 +1,14 @@
 from __future__ import annotations
 
-import asyncio
 from enum import Enum
+from ipaddress import ip_address
 
 import aiohttp
+from aiohttp_socks import ProxyConnector
 
 from .parser import Proxy
 from .protocols import Protocol
-from .utils import proxy_url
+from .utils import TRANSPORT_ERRORS, proxy_url, read_body
 
 _HEADER_PROBE_URLS = (
     "http://httpbin.org/headers",
@@ -32,6 +33,8 @@ _PROXY_REVEALING_HEADERS = (
     "x-bluecoat-via",
 )
 
+_ANSWER_BYTES = 4096
+
 
 class Anonymity(str, Enum):
     UNKNOWN = "unknown"
@@ -52,6 +55,19 @@ class Anonymity(str, Enum):
 _own_ip_cache: str | None = None
 
 
+def _addresses_in(value: str) -> list[str]:
+    found: list[str] = []
+    for token in str(value).replace(",", " ").split():
+        candidate = token.strip().strip("[]")
+        if candidate.lower().startswith("for="):
+            candidate = candidate[4:]
+        try:
+            found.append(str(ip_address(candidate)))
+        except ValueError:
+            continue
+    return found
+
+
 async def _direct_own_ip() -> str:
     global _own_ip_cache
     if _own_ip_cache is not None:
@@ -59,26 +75,48 @@ async def _direct_own_ip() -> str:
     try:
         async with (
             aiohttp.ClientSession() as session,
-            session.get("http://api.ipify.org", timeout=aiohttp.ClientTimeout(total=5)) as resp,
+            session.get(
+                "http://api.ipify.org",
+                timeout=aiohttp.ClientTimeout(total=5),
+                allow_redirects=False,
+            ) as resp,
         ):
             if resp.status == 200:
-                _own_ip_cache = (await resp.text()).strip()
+                answer = (await read_body(resp, 64)).decode("ascii", "ignore").strip()
+                try:
+                    _own_ip_cache = str(ip_address(answer))
+                except ValueError:
+                    _own_ip_cache = None
+                    return ""
                 return _own_ip_cache
-    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
-        pass
+    except TRANSPORT_ERRORS:
+        return ""
     return ""
+
+
+def _parse_header_map(payload: object) -> dict[str, str] | None:
+    if not isinstance(payload, dict):
+        return None
+    raw = payload.get("headers")
+    if not isinstance(raw, dict) or not raw:
+        return None
+    headers: dict[str, str] = {}
+    for key, value in raw.items():
+        if isinstance(value, list):
+            value = value[-1] if value else ""
+        headers[str(key).lower()] = str(value)
+    return headers or None
 
 
 async def _headers_via_proxy(proxy: Proxy, protocol: Protocol) -> dict[str, str] | None:
     request_kwargs: dict = {}
-    connector = None
     if protocol == Protocol.HTTP:
         request_kwargs["proxy"] = proxy_url(proxy, protocol)
-    else:
-        from aiohttp_socks import ProxyConnector
+    elif protocol not in (Protocol.SOCKS4, Protocol.SOCKS5):
+        return None
 
-        connector = ProxyConnector.from_url(proxy_url(proxy, protocol))
     for probe_url in _HEADER_PROBE_URLS:
+        connector = ProxyConnector.from_url(proxy_url(proxy, protocol)) if protocol != Protocol.HTTP else None
         try:
             async with (
                 aiohttp.ClientSession(connector=connector) as session,
@@ -91,10 +129,17 @@ async def _headers_via_proxy(proxy: Proxy, protocol: Protocol) -> dict[str, str]
             ):
                 if resp.status != 200:
                     continue
-                data = await resp.json()
-                raw = data.get("headers") or {}
-                return {k.lower(): (str(v[-1]) if isinstance(v, list) else str(v)) for k, v in raw.items()}
-        except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
+                body = await read_body(resp, _ANSWER_BYTES * 4)
+                try:
+                    import json
+
+                    payload = json.loads(body.decode("utf-8", "ignore"))
+                except ValueError:
+                    continue
+                headers = _parse_header_map(payload)
+                if headers is not None:
+                    return headers
+        except TRANSPORT_ERRORS:
             continue
     return None
 
@@ -105,17 +150,19 @@ async def classify_anonymity(proxy: Proxy, protocol: Protocol) -> Anonymity:
         return Anonymity.UNKNOWN
 
     own_ip = await _direct_own_ip()
-    if own_ip:
-        for h in _LEAKING_HEADERS:
-            if own_ip in headers.get(h, ""):
-                return Anonymity.TRANSPARENT
+    if not own_ip:
+        return Anonymity.UNKNOWN
 
-    for h in _PROXY_REVEALING_HEADERS:
-        if h in headers:
+    for header in _LEAKING_HEADERS:
+        if own_ip in _addresses_in(headers.get(header, "")):
+            return Anonymity.TRANSPARENT
+
+    for header in _PROXY_REVEALING_HEADERS:
+        if headers.get(header, "").strip():
             return Anonymity.ANONYMOUS
 
-    for h in _LEAKING_HEADERS:
-        if h in headers:
+    for header in _LEAKING_HEADERS:
+        if headers.get(header, "").strip():
             return Anonymity.ANONYMOUS
 
     return Anonymity.ELITE

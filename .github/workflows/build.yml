@@ -9,8 +9,48 @@ on:
 permissions:
   contents: write
 
+env:
+  # Release inputs are pinned so the tagged executable is reproducible.
+  RELEASE_DEPS: "aiohttp==3.14.1 aiohttp-socks==0.11.0 rich==15.0.0"
+  PYINSTALLER_VERSION: "6.21.0"
+
 jobs:
+  test:
+    name: Tests (Python ${{ matrix.python-version }})
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.10", "3.11", "3.12"]
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -e ".[dev]"
+
+      - name: Lint (ruff)
+        if: matrix.python-version == '3.11'
+        run: ruff check proxy_scraper tests
+
+      - name: Type check (mypy)
+        if: matrix.python-version == '3.11'
+        run: mypy proxy_scraper
+
+      - name: Test
+        run: pytest -q --no-header
+
   build-windows:
+    needs: test
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -25,29 +65,71 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pyinstaller
+          pip install $env:RELEASE_DEPS
+          pip install "pyinstaller==$env:PYINSTALLER_VERSION"
 
       - name: Build standalone executable
         run: |
           pyinstaller --onefile --clean --name "ZyreProxyScraper" main.py
 
       - name: Smoke test the executable
+        shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           dist\ZyreProxyScraper.exe --version
-          dist\ZyreProxyScraper.exe --help
+          if ($LASTEXITCODE -ne 0) { throw "version check failed" }
+          dist\ZyreProxyScraper.exe --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "help check failed" }
+          dist\ZyreProxyScraper.exe --list-providers | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "provider listing failed" }
+
+          $work = Join-Path $env:RUNNER_TEMP "zyre-smoke"
+          New-Item -ItemType Directory -Path $work -Force | Out-Null
+          $input = Join-Path $work "input.txt"
+          "93.184.216.34:1" | Set-Content -Path $input -Encoding ascii
+          $outDir = Join-Path $work "out"
+          $exe = "dist\ZyreProxyScraper.exe"
+          & $exe $input --non-interactive --preset custom --timeout 1 `
+            --retries 0 --max-latency 500 -f txt --out-dir $outDir
+          if ($LASTEXITCODE -ne 0) { throw "offline check smoke test failed" }
+          $state = Get-ChildItem -Path $outDir -Recurse -Filter "run.json" |
+            Select-Object -First 1
+          if (-not $state) { throw "smoke run did not write run.json" }
+          $status = (Get-Content $state.FullName -Raw | ConvertFrom-Json).status
+          if ($status -ne "done") { throw "smoke run did not finish" }
+
+      - name: Verify tag matches version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $reported = (dist\ZyreProxyScraper.exe --version) -replace '.*\s', ''
+          if ("v$reported" -ne "${{ github.ref_name }}") {
+            throw "tag ${{ github.ref_name }} does not match version $reported"
+          }
+
+      - name: Compute checksum
+        shell: pwsh
+        run: |
+          $exe = "dist\ZyreProxyScraper.exe"
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          $line = "$hash  ZyreProxyScraper.exe"
+          Set-Content -Path "$exe.sha256" -Value $line -Encoding ascii
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ZyreProxyScraper-windows-amd64
-          path: dist/ZyreProxyScraper.exe
+          path: |
+            dist/ZyreProxyScraper.exe
+            dist/ZyreProxyScraper.exe.sha256
 
       - name: Create release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/ZyreProxyScraper.exe
+          files: |
+            dist/ZyreProxyScraper.exe
+            dist/ZyreProxyScraper.exe.sha256
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

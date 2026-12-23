@@ -16,6 +16,8 @@ from proxy_scraper.checker import check_all
 from proxy_scraper.parser import Proxy
 from proxy_scraper.protocols import Protocol
 
+pytestmark = pytest.mark.usefixtures("stub_network")
+
 
 @pytest.fixture
 def fake_judge(monkeypatch: pytest.MonkeyPatch):

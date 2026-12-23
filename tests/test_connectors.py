@@ -26,7 +26,7 @@ def _free_port() -> int:
 
 async def _start_judge(port: int) -> web.AppRunner:
     async def handler(request: web.Request) -> web.Response:
-        return web.Response(text="203.0.113.9")
+        return web.Response(text="93.184.216.34")
 
     app = web.Application()
     app.router.add_get("/{tail:.*}", handler)

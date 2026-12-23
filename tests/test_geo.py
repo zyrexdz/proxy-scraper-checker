@@ -58,7 +58,7 @@ async def test_lookup_countries_empty_input() -> None:
 async def test_lookup_countries_dedupes_and_batches(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
 
-    async def fake_batch(session: object, ips: list[str]) -> dict[str, str]:
+    async def fake_batch(session: object, ips: list[str], **kwargs: object) -> dict[str, str]:
         calls.append(list(ips))
         return {ip: "US" for ip in ips}
 

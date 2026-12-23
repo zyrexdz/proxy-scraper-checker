@@ -1,18 +1,8 @@
-"""Command-line interface and pipeline orchestrator.
-
-Two workflows are supported:
-
-    - ``scrape``: pull proxies from configured sources and write them raw to
-      disk (no validation). Useful as a fast first pass.
-    - ``check``: validate a previously scraped file (or any file of proxy
-      addresses in ``ip:port`` format) and write the working subset.
-    - ``run``:   full pipeline - scrape + validate (default).
-"""
-
 from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -21,13 +11,14 @@ from . import __version__
 from .checker import CheckResult, check_all, enrich_results, prefilter
 from .config import FORMATS, Config, ConfigError, validate_number
 from .filter import filter_targets, targets_by_names
-from .output import write_all
-from .parser import Proxy, parse
+from .output import write_all, write_unverified
+from .parser import Proxy, parse_file
 from .protocols import ALL_PROTOCOLS, Protocol
 from .providers import (
     parse_provider_list,
     provider_stats,
     select_sources,
+    selection_mode,
     unknown_providers,
 )
 from .run_writer import LiveWriter, RawWriter
@@ -43,8 +34,6 @@ from .ui import (
 )
 from .utils import raise_fd_limit_windows, run_async
 
-# Quality presets - exposed as CLI choices for ``--preset``.
-
 PRESETS = {
     "ultimate": dict(timeout=3.0, max_latency_ms=1500.0, retries=1, concurrency=800),
     "balanced": dict(timeout=6.0, max_latency_ms=3500.0, retries=2, concurrency=800),
@@ -52,17 +41,10 @@ PRESETS = {
     "catch-all": dict(timeout=15.0, max_latency_ms=12000.0, retries=3, concurrency=600),
 }
 
+_SCRAPE_ONLY = "scrape-only"
+
 
 def build_parser() -> argparse.ArgumentParser:
-    """Build the CLI parser.
-
-    Single parser, no subcommands. The pipeline mode is inferred:
-
-        * ``python main.py``                       -> run   (scrape + validate)
-        * ``python main.py --scrape``              -> scrape (raw, no validation)
-        * ``python main.py proxies.txt``           -> check (validate the file)
-        * ``python main.py --scrape proxies.txt``  -> error (modes are exclusive)
-    """
     parser = argparse.ArgumentParser(
         prog="zyre-proxy-scraper",
         description="Scrape and validate free public proxies across HTTP, SOCKS4, SOCKS5.",
@@ -124,7 +106,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _resolve_command(args: argparse.Namespace) -> str:
-    """Pick the pipeline mode from the parsed args."""
     if args.scrape and args.input_file is not None:
         raise SystemExit("error: --scrape and an input file are mutually exclusive")
     if args.scrape:
@@ -143,7 +124,13 @@ _PRESET_KEYS = (
 
 
 def _apply_preset(args: argparse.Namespace, cfg: Config | None = None) -> dict:
-    preset = PRESETS.get(args.preset) or PRESETS["balanced"]
+    if getattr(args, "preset", None) == "custom":
+        given = [name for name, _ in _PRESET_KEYS if getattr(args, name, None) is not None]
+        if not given:
+            raise ConfigError(
+                "Preset 'custom' needs at least one of --timeout, --max-latency, --retries or --concurrency."
+            )
+    preset = PRESETS.get(getattr(args, "preset", "balanced")) or PRESETS["balanced"]
     out: dict = {}
     for arg_name, preset_key in _PRESET_KEYS:
         cli_value = getattr(args, arg_name, None)
@@ -163,11 +150,7 @@ def _select_protocols(args: argparse.Namespace) -> list[Protocol]:
     return [Protocol.parse(p) for p in raw]
 
 
-# Pipeline phases.
-
-
 def _scrape_status_line(total_sources: int, protocols) -> str:
-    """Build the scrape-start status line with correct singular/plural."""
     proto_word = "protocol" if len(protocols) == 1 else "protocols"
     src_word = "source" if total_sources == 1 else "sources"
     return f"Downloading from {total_sources} {src_word} ({len(protocols)} {proto_word})"
@@ -184,16 +167,21 @@ async def _do_scrape(
     sources = select_sources(protocols, selected=providers)
     total_sources = len(sources)
     console.print(f"  [bold]{_scrape_status_line(total_sources, protocols)}[/bold]")
+    if total_sources == 0:
+        console.print("[yellow]No sources match that provider choice.[/yellow]")
+        return {}
 
     progress = SimpleProgress("Scraping", total_sources)
     progress.start()
 
     health = SourceHealthBook(auto_load=True)
+    for problem in health.problems:
+        console.print(f"  [yellow]{problem}[/yellow]")
     if reset_health:
         health.clear()
 
     def on_progress(done: int, total: int, found: int) -> None:
-        progress.update(done, extra=f"{found:,} proxies")
+        progress.update(done, extra=f"{found:,} new proxies")
 
     scraped = await scrape(
         sources,
@@ -209,12 +197,16 @@ async def _do_scrape(
     for proto, items in scraped.items():
         out.setdefault(proto, set()).update(items)
 
-    unique_total = sum(len(v) for v in out.values())
+    unique_total = len({(p.ip, p.port) for items in out.values() for p in items})
     progress.finish(
-        f"Got {unique_total:,} unique proxies from {total_sources} "
+        f"Got {unique_total:,} unique addresses from {total_sources} "
         f"{'source' if total_sources == 1 else 'sources'}"
     )
     return out
+
+
+def _accept(result: CheckResult, max_latency_ms: float) -> bool:
+    return bool(result.ok) and result.latency_ms <= max_latency_ms
 
 
 async def _do_check(
@@ -222,20 +214,19 @@ async def _do_check(
     preset_args: dict,
     *,
     show_dashboard: bool = True,
-    on_result=None,
+    publish=None,
 ) -> list[CheckResult]:
     timeout = preset_args["timeout"]
     max_latency_ms = preset_args["max_latency_ms"]
     retries = preset_args["retries"]
     concurrency = preset_args["concurrency"]
 
-    flat: list[tuple[Proxy, Protocol]] = [(p, proto) for proto in sorted(scraped) for p in scraped[proto]]
-    if not flat:
+    total_in = sum(len(items) for items in scraped.values())
+    if not total_in:
         return []
 
     label = ", ".join(sorted(p.value for p in scraped))
     if preset_args.get("prefilter", True):
-        total_in = len(flat)
         pre = SimpleProgress("Checking which ports are open", total_in, color=CYAN)
         pre.start()
 
@@ -243,52 +234,50 @@ async def _do_check(
             pre.update(done, extra=f"{alive:,} reachable")
 
         scraped = await prefilter(scraped, concurrency=3000, timeout=0.7, progress_cb=on_prefilter)
-        pre.finish(f"{sum(len(v) for v in scraped.values()):,} of {total_in:,} proxies have an open port")
-        flat = [(p, proto) for proto in sorted(scraped) for p in scraped[proto]]
-        if not flat:
+        remaining = sum(len(items) for items in scraped.values())
+        pre.finish(f"{remaining:,} of {total_in:,} proxies have an open port")
+        if not remaining:
             return []
+
+    live = {"checked": 0, "accepted": 0}
+
+    def on_result(result: CheckResult) -> None:
+        live["checked"] += 1
+        if _accept(result, max_latency_ms):
+            live["accepted"] += 1
+            if publish is not None:
+                publish(result)
 
     if not show_dashboard:
 
-        def _on_update(done: int, total: int) -> None:
+        def on_update(done: int, total: int) -> None:
             if done % 250 == 0 or done == total:
                 console.print(f"  checked {done:,} / {total:,}", style=MUTED)
 
-        headless_results = await check_all(
+        out = await check_all(
             scraped,
             concurrency=concurrency,
             timeout=timeout,
             retries=retries,
-            progress_cb=_on_update,
+            progress_cb=on_update,
             on_result=on_result,
         )
-        return _ok_within_latency(headless_results, max_latency_ms)
+        return [r for r in out if _accept(r, max_latency_ms)]
 
-    import sys as _sys
-
-    use_tui = _sys.stderr.isatty() and show_dashboard
-    if use_tui:
+    if sys.stderr.isatty():
         from .ui import RichTuiRunner
 
         runner = RichTuiRunner(
-            total=len(flat),
+            total=sum(len(items) for items in scraped.values()),
             label=label,
             threads=concurrency,
-            sources_total=sum(len(v) for v in scraped.values()),
+            sources_total=sum(len(items) for items in scraped.values()),
         )
         runner.dashboard.set_phase("validating")
-        live = {"checked": 0, "ok": 0}
 
-        async def check_with_events():
-            def on_ok(result: CheckResult) -> None:
-                live["checked"] += 1
-                if result.ok and result.latency_ms <= max_latency_ms:
-                    live["ok"] += 1
-                if on_result is not None:
-                    on_result(result)
-
-            def on_update(done: int, _total: int) -> None:
-                runner.dashboard.update(checked=done, working=live["ok"])
+        async def check_with_events() -> list[CheckResult]:
+            def on_update(_done: int, _total: int) -> None:
+                runner.dashboard.update(checked=live["checked"], working=live["accepted"])
 
             out = await check_all(
                 scraped,
@@ -296,99 +285,68 @@ async def _do_check(
                 timeout=timeout,
                 retries=retries,
                 progress_cb=on_update,
-                on_result=on_ok,
+                on_result=on_result,
             )
-            tui_results = _ok_within_latency(out, max_latency_ms)
-            runner.dashboard.update(
-                checked=len(out),
-                working=len(tui_results),
-            )
-            runner.dashboard.record_event("ok", f"validation complete ({len(tui_results)} working)")
-            return tui_results
+            accepted = [r for r in out if _accept(r, max_latency_ms)]
+            runner.dashboard.update(checked=len(out), working=len(accepted))
+            runner.dashboard.record_event("ok", f"validation complete ({len(accepted)} working)")
+            return accepted
 
         return await runner.drive(check_with_events())
 
     dashboard = SimpleDashboard(
-        total=len(flat),
-        label=label,
-        threads=concurrency,
+        total=sum(len(items) for items in scraped.values()), label=label, threads=concurrency
     )
     dashboard.start()
+    stop = asyncio.Event()
 
-    results: list[CheckResult] = []
-    live = {"checked": 0, "ok": 0}
+    async def periodic() -> None:
+        while not stop.is_set():
+            dashboard.update(checked=live["checked"], working=live["accepted"])
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(stop.wait(), timeout=0.2)
 
-    async def run_check() -> list[CheckResult]:
-        nonlocal results
-
-        def on_ok(result: CheckResult) -> None:
-            live["checked"] += 1
-            if result.ok and result.latency_ms <= max_latency_ms:
-                live["ok"] += 1
-            if on_result is not None:
-                on_result(result)
-
-        out = await check_all(
+    ticker = asyncio.create_task(periodic())
+    checked: list[CheckResult] = []
+    try:
+        checked = await check_all(
             scraped,
             concurrency=concurrency,
             timeout=timeout,
             retries=retries,
-            on_result=on_ok,
+            on_result=on_result,
         )
-        results = out
-        return out
-
-    task = asyncio.create_task(run_check())
-
-    while not task.done():
-        dashboard.update(checked=live["checked"], working=live["ok"])
-        await asyncio.sleep(0.1)
-    results = await task
-    filtered = _ok_within_latency(results, max_latency_ms)
-    dashboard.update(checked=len(results), working=len(filtered))
-    dashboard.finish(total_working=len(filtered))
-    return filtered
+    finally:
+        stop.set()
+        await ticker
+        accepted = [r for r in checked if _accept(r, max_latency_ms)]
+        dashboard.update(checked=live["checked"], working=live["accepted"])
+        dashboard.finish(total_working=len(accepted))
+    return [r for r in checked if _accept(r, max_latency_ms)]
 
 
 def _ok_within_latency(results: list[CheckResult], max_latency_ms: float) -> list[CheckResult]:
-    return [r for r in results if r.ok and r.latency_ms <= max_latency_ms]
-
-
-# File mode - validate a previously scraped file.
+    return [r for r in results if _accept(r, max_latency_ms)]
 
 
 def _parse_input_file(path: Path, types: list[Protocol]) -> dict[Protocol, set[Proxy]]:
-    """Parse a proxy file, honouring a protocol prefix or scheme when present."""
-    text = path.read_text(encoding="utf-8", errors="ignore")
-    out: dict[Protocol, set[Proxy]] = {proto: set() for proto in types}
-    matched_any = False
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        proto = None
-        for candidate in types:
-            for scheme in (candidate.value, "socks5h", "https", "socks4a"):
-                prefix = f"{scheme}://"
-                if line.startswith(prefix):
-                    proto = candidate
-                    line = line[len(prefix) :]
-                    break
-            if proto is not None:
-                break
-        parsed = parse(line, expected=proto)
-        if not parsed:
-            continue
-        matched_any = True
-        bucket = proto if proto is not None else types[0]
-        out[bucket].update(parsed)
-    if not matched_any:
-        console.print(f"[red]No proxies in {path}.[/red]")
+    try:
+        if not path.is_file():
+            console.print(f"[red]Input is not a readable file: {path}[/red]")
+            return {}
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        console.print(f"[red]Cannot read {path}: {exc.strerror or exc}[/red]")
+        return {}
+    out = parse_file(text, types)
+    if not out or not any(out.values()):
+        console.print(f"[red]No usable proxies in {path}.[/red]")
+        console.print(
+            "  [yellow]Supported: ip:port, scheme://ip:port, ip:port:user:pass, and JSON with "
+            "ip/port fields.[/yellow]"
+        )
         return {}
     return {k: v for k, v in out.items() if v}
-
-
-# Command implementations.
 
 
 async def cmd_scrape(args: argparse.Namespace) -> int:
@@ -398,33 +356,61 @@ async def cmd_scrape(args: argparse.Namespace) -> int:
     formats, out_dir = _output_settings(args, cfg)
     with RawWriter(out_dir) as raw:
         console.print(f"  live output: {raw.dir}")
-        out = await _do_scrape(
-            protocols,
-            cfg,
-            reset_health=getattr(args, "reset_health", False),
-            providers=providers,
-            on_source=raw.add,
-        )
+        try:
+            out = await _do_scrape(
+                protocols,
+                cfg,
+                reset_health=getattr(args, "reset_health", False),
+                providers=providers,
+                on_source=lambda source, proxies: raw.add(source.protocol, proxies),
+            )
+        except BaseException:
+            raw.finish("interrupted", written=0, files=[])
+            raise
     total = sum(len(v) for v in out.values())
     if total == 0:
+        raw.finish("empty", written=0, files=[])
         console.print("[red]Nothing was scraped, stopping.[/red]")
         return 1
-    written = write_all(
-        (CheckResult(proxy=p, protocol=proto, ok=True) for proto, items in out.items() for p in items),
+    written = write_unverified(
+        ((proto, proxy) for proto, items in out.items() for proxy in items),
         formats=formats,
         out_dir=raw.dir,
     )
+    raw.finish("done", written=total, files=written)
     console.print()
     if written:
-        console.print(f"  [bold {GREEN}]Saved:[/] " + ", ".join(str(p) for p in written))
+        console.print(
+            f"  [bold {GREEN}]Saved:[/] "
+            + ", ".join(str(p) for p in written)
+            + " [yellow](unverified, nothing was tested)[/yellow]"
+        )
+    return 0
+
+
+async def _finish(
+    args: argparse.Namespace,
+    cfg: Config,
+    writer: LiveWriter,
+    results: list[CheckResult],
+) -> int:
+    formats, _ = _output_settings(args, cfg)
+    results = await _maybe_enrich(results, cfg, args)
+    filter_names = _filter_settings(args, cfg)
+    if filter_names is not None:
+        results = await _apply_target_filter(results, filter_names, timeout=cfg.filter.timeout)
+    written = write_all(results, formats=formats, out_dir=writer.dir)
+    accepted = [r for r in results if r.ok]
+    writer.finish("done", written=len(accepted), files=written)
+    _print_summary(accepted, written)
     return 0
 
 
 async def cmd_check(args: argparse.Namespace) -> int:
+    cfg = Config.load(args.config)
     if not args.input_file or not args.input_file.is_file():
         console.print(f"[red]Input file not found: {args.input_file}[/red]")
         return 1
-    cfg = Config.load(args.config)
     protocols = _select_protocols(args)
     preset = _apply_preset(args, cfg)
 
@@ -435,18 +421,14 @@ async def cmd_check(args: argparse.Namespace) -> int:
     formats, out_dir = _output_settings(args, cfg)
     with LiveWriter(out_dir, formats) as writer:
         console.print(f"  live output: {writer.dir}")
-        results = await _do_check(
-            scraped, preset, show_dashboard=not args.non_interactive, on_result=writer.add
-        )
-        results = await _maybe_enrich(results, cfg, args)
-
-        filter_targets = _filter_settings(args, cfg)
-        if filter_targets is not None:
-            results = await _apply_target_filter(results, filter_targets, timeout=cfg.filter.timeout)
-
-        written = write_all(results, formats=formats, out_dir=writer.dir)
-    _print_summary(results, written)
-    return 0
+        try:
+            results = await _do_check(
+                scraped, preset, show_dashboard=not args.non_interactive, publish=writer.add
+            )
+            return await _finish(args, cfg, writer, results)
+        except BaseException:
+            writer.finish("interrupted", written=0, files=[])
+            raise
 
 
 async def cmd_run(args: argparse.Namespace) -> int:
@@ -478,26 +460,26 @@ async def cmd_run(args: argparse.Namespace) -> int:
     formats, out_dir = _output_settings(args, cfg)
     with LiveWriter(out_dir, formats) as writer:
         console.print(f"  live output: {writer.dir}")
-        results = await _do_check(
-            scraped, preset, show_dashboard=not args.non_interactive, on_result=writer.add
-        )
-        results = await _maybe_enrich(results, cfg, args)
-
-        filter_targets = _filter_settings(args, cfg)
-        if filter_targets is not None:
-            results = await _apply_target_filter(results, filter_targets, timeout=cfg.filter.timeout)
-
-        written = write_all(results, formats=formats, out_dir=writer.dir)
-    _print_summary(results, written)
-    return 0
+        try:
+            results = await _do_check(
+                scraped, preset, show_dashboard=not args.non_interactive, publish=writer.add
+            )
+            return await _finish(args, cfg, writer, results)
+        except BaseException:
+            writer.finish("interrupted", written=0, files=[])
+            raise
 
 
 def _providers_from(args: argparse.Namespace, cfg: Config) -> list[str] | None:
     raw = getattr(args, "providers", None)
     if isinstance(raw, list):
         selected: list[str] | None = [str(item) for item in raw] or None
+        mode = "picked" if selected else "all"
     else:
         selected = parse_provider_list(raw)
+        mode = selection_mode(raw)
+    if mode == "all":
+        return None
     if selected is None and cfg.sources.providers:
         selected = list(cfg.sources.providers)
     if selected:
@@ -519,17 +501,24 @@ def print_providers(protocols: list[Protocol] | None = None, selected: list[str]
         if bad:
             console.print(f"[yellow]I don't know these providers: {', '.join(bad)}[/yellow]")
     wanted = {n.lower() for n in selected} if selected else None
-    chosen = {i for i, stat in enumerate(stats) if wanted and stat.name.lower() in wanted} if wanted else None
+    if wanted:
+        chosen = {i for i, stat in enumerate(stats) if stat.name.lower() in wanted}
+        if not chosen:
+            console.print("[yellow]No provider matches that choice.[/yellow]")
+            return 1
+    else:
+        chosen = None
     console.print(theme.provider_table(stats, selected=chosen))
     total_sources = sum(len(stat.sources) for i, stat in enumerate(stats) if chosen is None or i in chosen)
-    total_est = sum(stat.estimated for i, stat in enumerate(stats) if chosen is None or i in chosen)
-    known = any(stat.estimated_known for i, stat in enumerate(stats) if chosen is None or i in chosen)
-    estimate = f"{total_est:,} historical rows (unverified)" if known else "No history yet."
-    console.print()
-    console.print(
-        f"  {total_sources} catalog entries. {estimate}",
-        style=theme.AMBER,
+    total_rows = sum(stat.seen_rows for i, stat in enumerate(stats) if chosen is None or i in chosen)
+    known = any(stat.known_sources for i, stat in enumerate(stats) if chosen is None or i in chosen)
+    estimate = (
+        f"{total_rows:,} rows seen on earlier runs, not tested and may repeat"
+        if known
+        else "No list history yet."
     )
+    console.print()
+    console.print(f"  {total_sources} catalog entries. {estimate}", style=theme.AMBER)
     return 0
 
 
@@ -542,6 +531,12 @@ async def _maybe_enrich(
     geo = enrich or (not interactive and cfg.enrichment.geo)
     if not (anonymity or geo):
         return results
+    if geo:
+        console.print(
+            "  [yellow]Country lookup sends each address to ip-api.com over plain HTTP "
+            "(free tier, non-commercial).[/yellow]",
+            style=MUTED,
+        )
     return await enrich_results(results, anonymity=anonymity, geo=geo)
 
 
@@ -565,26 +560,32 @@ async def _apply_target_filter(
 ) -> list[CheckResult]:
     sites = targets_by_names(target_names)
     if not sites:
+        console.print(
+            f"[yellow]None of those site names are known, filter skipped: {', '.join(target_names)}[/yellow]"
+        )
         return results
     site_word = "site" if len(sites) == 1 else "sites"
     console.print(f"  [bold]Testing against {len(sites)} {site_word}.[/bold]")
     pool = [(r.proxy, r.protocol) for r in results if r.ok]
     total = len(pool) * len(sites)
 
-    # Plain-ASCII progress so output stays clean in any terminal / log.
     progress = SimpleProgress("Filtering", total or 1, color=RED)
     progress.start()
-    blocked = [0]
 
-    def cb(done: int, _tot: int) -> None:
-        progress.update(done, extra=f"{blocked[0]:,} blocked")
+    def on_progress(done: int, _total: int, blocked: int, no_response: int) -> None:
+        progress.update(done, extra=f"{blocked:,} blocked, {no_response:,} no response")
 
-    passing = await filter_targets(pool, sites, concurrency=80, timeout=timeout, progress_cb=cb)
-    blocked[0] = len(pool) - len(passing)
-    progress.update(total, extra=f"{blocked[0]:,} blocked")
-    progress.finish(f"{len(passing):,} of {len(pool):,} proxies survived all {len(sites)} {site_word}")
-
-    return [r for r in results if not r.ok or (r.proxy, r.protocol) in passing]
+    report = await filter_targets(pool, sites, concurrency=80, timeout=timeout, progress_cb=on_progress)
+    progress.update(
+        total,
+        extra=f"{len(report.blocked):,} blocked, {len(report.no_response):,} no response",
+    )
+    progress.finish(
+        f"{len(report.passing):,} of {len(pool):,} proxies saw no block status on all "
+        f"{len(sites)} {site_word} ({len(report.blocked):,} blocked, "
+        f"{len(report.no_response):,} no response)"
+    )
+    return [r for r in results if not r.ok or (r.proxy, r.protocol) in report.passing]
 
 
 def _print_summary(results: list[CheckResult], written: list[Path]) -> None:
@@ -601,9 +602,6 @@ def _print_summary(results: list[CheckResult], written: list[Path]) -> None:
         console.print(f"\n  [bold {GREEN}]Saved:[/] " + ", ".join(str(p) for p in written))
     if not ok:
         console.print("[yellow]No working proxies.[/yellow]")
-
-
-# Entry point.
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -647,12 +645,8 @@ def _dispatch(argv: Sequence[str] | None) -> int:
         if plan.get("__quit__"):
             console.print(f"[{MUTED}]Bye.[/{MUTED}]")
             return 0
-        # Overlay wizard choices onto the parsed args.
         args = wizard_to_namespace(plan)
         cmd = plan["action"]
-        args.timeout = plan["preset_values"]["timeout"]
-        args.max_latency = plan["preset_values"]["max_latency_ms"]
-        args.retries = plan["preset_values"]["retries"]
     else:
         console.print()
         console.print(banner())

@@ -74,7 +74,9 @@ async def serve(handler):
     "protocol,handler",
     [(Protocol.HTTP, _http), (Protocol.SOCKS4, _socks4), (Protocol.SOCKS5, _socks5)],
 )
-async def test_working_proxy_is_accepted(monkeypatch: pytest.MonkeyPatch, protocol, handler) -> None:
+async def test_working_proxy_is_accepted(
+    stub_network, monkeypatch: pytest.MonkeyPatch, protocol, handler
+) -> None:
     monkeypatch.setattr(checker, "JUDGES", (JUDGE,))
     async with serve(handler) as proxy:
         results = await checker.check_all({protocol: {proxy}}, timeout=3.0, retries=1)
@@ -93,10 +95,10 @@ async def test_http_anonymity_and_target_filter_go_through_the_proxy(monkeypatch
 
     async def handler(reader, writer):
         seen.append(True)
-        await _reply(reader, writer, b'{"headers": {}}')
+        await _reply(reader, writer, b'{"headers": {"user-agent": "probe"}}')
 
     monkeypatch.setattr(anonymity, "_HEADER_PROBE_URLS", (JUDGE,))
     async with serve(handler) as proxy:
         headers = await anonymity._headers_via_proxy(proxy, Protocol.HTTP)
         reached = await filter._test_one(proxy, Protocol.HTTP, filter.TargetSite("t", JUDGE), timeout=3.0)
-    assert headers == {} and reached and len(seen) == 2
+    assert headers == {"user-agent": "probe"} and reached and len(seen) == 2

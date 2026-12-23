@@ -35,7 +35,10 @@ class Source:
 
     @property
     def key(self) -> str:
-        """Stable identifier - same URL+method+headers share a health record."""
+        """Stable identifier - same method and URL share a health record.
+
+        Headers and protocol are not part of the key.
+        """
         return f"{self.method}:{self.url}"
 
 
@@ -187,7 +190,6 @@ _HTTP_SOURCES: Final[tuple[Source, ...]] = (
         Protocol.HTTP,
     ),
     Source("https://imtaqin.id/api/proxies", Protocol.HTTP),
-    Source("http://pubproxy.com/api/proxy?limit=20&format=txt", Protocol.HTTP),
     # ----- Newly added (research Oct 2026) -----
     # mmpx12/proxy-list - hourly, all 4 protocols
     Source(
@@ -433,49 +435,101 @@ _EXTRA_SOURCES: Final[tuple[Source, ...]] = (
     Source("https://proxmint.com/api/free-proxies?protocol=http&format=txt", Protocol.HTTP),
     Source("https://proxmint.com/api/free-proxies?protocol=https&format=txt", Protocol.HTTP),
     Source("https://proxy-scraper.de/http.txt", Protocol.HTTP),
-    Source("https://proxylist.geonode.com/api/proxy-list?limit=500&page=1&sort_by=lastChecked&sort_type=desc&protocols=http", Protocol.HTTP),
-    Source("https://proxylist.geonode.com/api/proxy-list?limit=500&page=2&sort_by=lastChecked&sort_type=desc&protocols=http", Protocol.HTTP),
-    Source("https://proxylist.geonode.com/api/proxy-list?limit=500&page=3&sort_by=lastChecked&sort_type=desc&protocols=http", Protocol.HTTP),
-    Source("https://proxywing.com/api/free-proxy-list?format=txt&protocol=http&proxy_format=ipport", Protocol.HTTP),
-    Source("https://proxywing.com/api/free-proxy-list?format=txt&protocol=https&proxy_format=ipport", Protocol.HTTP),
-    Source("https://raw.githubusercontent.com/Dahono-com/free-proxy-list/main/proxies/http.txt", Protocol.HTTP),
-    Source("https://raw.githubusercontent.com/Dahono-com/free-proxy-list/main/proxies/https.txt", Protocol.HTTP),
+    Source(
+        "https://proxylist.geonode.com/api/proxy-list?limit=500&page=1&sort_by=lastChecked&sort_type=desc&protocols=http",
+        Protocol.HTTP,
+    ),
+    Source(
+        "https://proxylist.geonode.com/api/proxy-list?limit=500&page=2&sort_by=lastChecked&sort_type=desc&protocols=http",
+        Protocol.HTTP,
+    ),
+    Source(
+        "https://proxylist.geonode.com/api/proxy-list?limit=500&page=3&sort_by=lastChecked&sort_type=desc&protocols=http",
+        Protocol.HTTP,
+    ),
+    Source(
+        "https://proxywing.com/api/free-proxy-list?format=txt&protocol=http&proxy_format=ipport",
+        Protocol.HTTP,
+    ),
+    Source(
+        "https://proxywing.com/api/free-proxy-list?format=txt&protocol=https&proxy_format=ipport",
+        Protocol.HTTP,
+    ),
+    Source(
+        "https://raw.githubusercontent.com/Dahono-com/free-proxy-list/main/proxies/http.txt", Protocol.HTTP
+    ),
+    Source(
+        "https://raw.githubusercontent.com/Dahono-com/free-proxy-list/main/proxies/https.txt", Protocol.HTTP
+    ),
     Source("https://raw.githubusercontent.com/ErcinDedeoglu/proxies/main/proxies/http.txt", Protocol.HTTP),
-    Source("https://raw.githubusercontent.com/FusionProxies/free-proxy-list/main/proxies/http.txt", Protocol.HTTP),
+    Source(
+        "https://raw.githubusercontent.com/FusionProxies/free-proxy-list/main/proxies/http.txt", Protocol.HTTP
+    ),
     Source("https://raw.githubusercontent.com/MADEVAL/free-proxy-list/main/http.txt", Protocol.HTTP),
     Source("https://raw.githubusercontent.com/MuRongPIG/Proxy-Master/main/http.txt", Protocol.HTTP),
     Source("https://raw.githubusercontent.com/ProxyScraper/ProxyScraper/main/http.txt", Protocol.HTTP),
     Source("https://raw.githubusercontent.com/ShiftyTR/Proxy-List/master/https.txt", Protocol.HTTP),
     Source("https://raw.githubusercontent.com/Vann-Dev/proxy-list/main/proxies/http.txt", Protocol.HTTP),
     Source("https://raw.githubusercontent.com/gproxynet/free-proxy-list/main/http.txt", Protocol.HTTP),
-    Source("https://raw.githubusercontent.com/litportnet/free-proxy-list/live/proxies/http.txt", Protocol.HTTP),
+    Source(
+        "https://raw.githubusercontent.com/litportnet/free-proxy-list/live/proxies/http.txt", Protocol.HTTP
+    ),
     Source("https://raw.githubusercontent.com/maximilianfeix/free-proxy-list/main/http.txt", Protocol.HTTP),
     Source("https://raw.githubusercontent.com/proxio-io/proxy-list/main/http.txt", Protocol.HTTP),
     Source("https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/http.txt", Protocol.HTTP),
-    Source("https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/https.txt", Protocol.HTTP),
+    Source(
+        "https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/https.txt", Protocol.HTTP
+    ),
     Source("https://raw.githubusercontent.com/proxy-free/free-proxy-list/main/http.txt", Protocol.HTTP),
     Source("https://raw.githubusercontent.com/stormsia/proxy-list/main/http.txt", Protocol.HTTP),
-    Source("https://raw.githubusercontent.com/wiki/gfpcom/free-proxy-list/lists/http.txt", Protocol.HTTP),
+    Source("https://raw.githubusercontent.com/gfpcom/free-proxy-list/wiki/lists/http.txt", Protocol.HTTP),
     Source("https://raw.githubusercontent.com/zloi-user/hideip.me/main/http.txt", Protocol.HTTP),
     # SOCKS4
     Source("https://hproxy.com/api/proxy-list?format=txt&protocol=socks4", Protocol.SOCKS4),
     Source("https://proxmint.com/api/free-proxies?protocol=socks4&format=txt", Protocol.SOCKS4),
     Source("https://proxy-scraper.de/socks4.txt", Protocol.SOCKS4),
-    Source("https://proxylist.geonode.com/api/proxy-list?limit=500&page=1&sort_by=lastChecked&sort_type=desc&protocols=socks4", Protocol.SOCKS4),
-    Source("https://proxylist.geonode.com/api/proxy-list?limit=500&page=2&sort_by=lastChecked&sort_type=desc&protocols=socks4", Protocol.SOCKS4),
-    Source("https://proxylist.geonode.com/api/proxy-list?limit=500&page=3&sort_by=lastChecked&sort_type=desc&protocols=socks4", Protocol.SOCKS4),
-    Source("https://proxywing.com/api/free-proxy-list?format=txt&protocol=socks4&proxy_format=ipport", Protocol.SOCKS4),
-    Source("https://raw.githubusercontent.com/Dahono-com/free-proxy-list/main/proxies/socks4.txt", Protocol.SOCKS4),
-    Source("https://raw.githubusercontent.com/ErcinDedeoglu/proxies/main/proxies/socks4.txt", Protocol.SOCKS4),
-    Source("https://raw.githubusercontent.com/FusionProxies/free-proxy-list/main/proxies/socks4.txt", Protocol.SOCKS4),
+    Source(
+        "https://proxylist.geonode.com/api/proxy-list?limit=500&page=1&sort_by=lastChecked&sort_type=desc&protocols=socks4",
+        Protocol.SOCKS4,
+    ),
+    Source(
+        "https://proxylist.geonode.com/api/proxy-list?limit=500&page=2&sort_by=lastChecked&sort_type=desc&protocols=socks4",
+        Protocol.SOCKS4,
+    ),
+    Source(
+        "https://proxylist.geonode.com/api/proxy-list?limit=500&page=3&sort_by=lastChecked&sort_type=desc&protocols=socks4",
+        Protocol.SOCKS4,
+    ),
+    Source(
+        "https://proxywing.com/api/free-proxy-list?format=txt&protocol=socks4&proxy_format=ipport",
+        Protocol.SOCKS4,
+    ),
+    Source(
+        "https://raw.githubusercontent.com/Dahono-com/free-proxy-list/main/proxies/socks4.txt",
+        Protocol.SOCKS4,
+    ),
+    Source(
+        "https://raw.githubusercontent.com/ErcinDedeoglu/proxies/main/proxies/socks4.txt", Protocol.SOCKS4
+    ),
+    Source(
+        "https://raw.githubusercontent.com/FusionProxies/free-proxy-list/main/proxies/socks4.txt",
+        Protocol.SOCKS4,
+    ),
     Source("https://raw.githubusercontent.com/MADEVAL/free-proxy-list/main/socks4.txt", Protocol.SOCKS4),
     Source("https://raw.githubusercontent.com/MuRongPIG/Proxy-Master/main/socks4.txt", Protocol.SOCKS4),
     Source("https://raw.githubusercontent.com/Vann-Dev/proxy-list/main/proxies/socks4.txt", Protocol.SOCKS4),
     Source("https://raw.githubusercontent.com/gproxynet/free-proxy-list/main/socks4.txt", Protocol.SOCKS4),
-    Source("https://raw.githubusercontent.com/litportnet/free-proxy-list/live/proxies/socks4.txt", Protocol.SOCKS4),
-    Source("https://raw.githubusercontent.com/maximilianfeix/free-proxy-list/main/socks4.txt", Protocol.SOCKS4),
+    Source(
+        "https://raw.githubusercontent.com/litportnet/free-proxy-list/live/proxies/socks4.txt",
+        Protocol.SOCKS4,
+    ),
+    Source(
+        "https://raw.githubusercontent.com/maximilianfeix/free-proxy-list/main/socks4.txt", Protocol.SOCKS4
+    ),
     Source("https://raw.githubusercontent.com/proxio-io/proxy-list/main/socks4.txt", Protocol.SOCKS4),
-    Source("https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/socks4.txt", Protocol.SOCKS4),
+    Source(
+        "https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/socks4.txt", Protocol.SOCKS4
+    ),
     Source("https://raw.githubusercontent.com/proxy-free/free-proxy-list/main/socks4.txt", Protocol.SOCKS4),
     Source("https://raw.githubusercontent.com/prxchk/proxy-list/main/socks4.txt", Protocol.SOCKS4),
     Source("https://raw.githubusercontent.com/zloi-user/hideip.me/main/socks4.txt", Protocol.SOCKS4),
@@ -483,25 +537,52 @@ _EXTRA_SOURCES: Final[tuple[Source, ...]] = (
     Source("https://hproxy.com/api/proxy-list?format=txt&protocol=socks5", Protocol.SOCKS5),
     Source("https://proxmint.com/api/free-proxies?protocol=socks5&format=txt", Protocol.SOCKS5),
     Source("https://proxy-scraper.de/socks5.txt", Protocol.SOCKS5),
-    Source("https://proxylist.geonode.com/api/proxy-list?limit=500&page=1&sort_by=lastChecked&sort_type=desc&protocols=socks5", Protocol.SOCKS5),
-    Source("https://proxylist.geonode.com/api/proxy-list?limit=500&page=2&sort_by=lastChecked&sort_type=desc&protocols=socks5", Protocol.SOCKS5),
-    Source("https://proxylist.geonode.com/api/proxy-list?limit=500&page=3&sort_by=lastChecked&sort_type=desc&protocols=socks5", Protocol.SOCKS5),
-    Source("https://proxywing.com/api/free-proxy-list?format=txt&protocol=socks5&proxy_format=ipport", Protocol.SOCKS5),
-    Source("https://raw.githubusercontent.com/Dahono-com/free-proxy-list/main/proxies/socks5.txt", Protocol.SOCKS5),
-    Source("https://raw.githubusercontent.com/ErcinDedeoglu/proxies/main/proxies/socks5.txt", Protocol.SOCKS5),
-    Source("https://raw.githubusercontent.com/FusionProxies/free-proxy-list/main/proxies/socks5.txt", Protocol.SOCKS5),
+    Source(
+        "https://proxylist.geonode.com/api/proxy-list?limit=500&page=1&sort_by=lastChecked&sort_type=desc&protocols=socks5",
+        Protocol.SOCKS5,
+    ),
+    Source(
+        "https://proxylist.geonode.com/api/proxy-list?limit=500&page=2&sort_by=lastChecked&sort_type=desc&protocols=socks5",
+        Protocol.SOCKS5,
+    ),
+    Source(
+        "https://proxylist.geonode.com/api/proxy-list?limit=500&page=3&sort_by=lastChecked&sort_type=desc&protocols=socks5",
+        Protocol.SOCKS5,
+    ),
+    Source(
+        "https://proxywing.com/api/free-proxy-list?format=txt&protocol=socks5&proxy_format=ipport",
+        Protocol.SOCKS5,
+    ),
+    Source(
+        "https://raw.githubusercontent.com/Dahono-com/free-proxy-list/main/proxies/socks5.txt",
+        Protocol.SOCKS5,
+    ),
+    Source(
+        "https://raw.githubusercontent.com/ErcinDedeoglu/proxies/main/proxies/socks5.txt", Protocol.SOCKS5
+    ),
+    Source(
+        "https://raw.githubusercontent.com/FusionProxies/free-proxy-list/main/proxies/socks5.txt",
+        Protocol.SOCKS5,
+    ),
     Source("https://raw.githubusercontent.com/MADEVAL/free-proxy-list/main/socks5.txt", Protocol.SOCKS5),
     Source("https://raw.githubusercontent.com/MuRongPIG/Proxy-Master/main/socks5.txt", Protocol.SOCKS5),
     Source("https://raw.githubusercontent.com/Vann-Dev/proxy-list/main/proxies/socks5.txt", Protocol.SOCKS5),
     Source("https://raw.githubusercontent.com/gproxynet/free-proxy-list/main/socks5.txt", Protocol.SOCKS5),
-    Source("https://raw.githubusercontent.com/litportnet/free-proxy-list/live/proxies/socks5.txt", Protocol.SOCKS5),
-    Source("https://raw.githubusercontent.com/maximilianfeix/free-proxy-list/main/socks5.txt", Protocol.SOCKS5),
+    Source(
+        "https://raw.githubusercontent.com/litportnet/free-proxy-list/live/proxies/socks5.txt",
+        Protocol.SOCKS5,
+    ),
+    Source(
+        "https://raw.githubusercontent.com/maximilianfeix/free-proxy-list/main/socks5.txt", Protocol.SOCKS5
+    ),
     Source("https://raw.githubusercontent.com/proxio-io/proxy-list/main/socks5.txt", Protocol.SOCKS5),
-    Source("https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/socks5.txt", Protocol.SOCKS5),
+    Source(
+        "https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/socks5.txt", Protocol.SOCKS5
+    ),
     Source("https://raw.githubusercontent.com/proxy-free/free-proxy-list/main/socks5.txt", Protocol.SOCKS5),
     Source("https://raw.githubusercontent.com/prxchk/proxy-list/main/socks5.txt", Protocol.SOCKS5),
     Source("https://raw.githubusercontent.com/stormsia/proxy-list/main/socks5.txt", Protocol.SOCKS5),
-    Source("https://raw.githubusercontent.com/wiki/gfpcom/free-proxy-list/lists/socks5.txt", Protocol.SOCKS5),
+    Source("https://raw.githubusercontent.com/gfpcom/free-proxy-list/wiki/lists/socks5.txt", Protocol.SOCKS5),
     Source("https://raw.githubusercontent.com/zloi-user/hideip.me/main/socks5.txt", Protocol.SOCKS5),
 )
 
@@ -518,7 +599,11 @@ def sources_for(protocols: Iterable[Protocol]) -> tuple[Source, ...]:
 
 @dataclass
 class SourceHealth:
-    """Rollup of success/failure history for a single source."""
+    """Rollup of success/failure history for a single source.
+
+    These numbers come from downloading and parsing a list. They say nothing
+    about whether any listed proxy works.
+    """
 
     key: str
     successes: int = 0
@@ -560,7 +645,22 @@ class SourceHealth:
 
     @classmethod
     def from_dict(cls, data: dict) -> SourceHealth:
-        return cls(**data)
+        if not isinstance(data, dict):
+            raise TypeError("health entry must be an object")
+        counts = ("successes", "failures", "last_seen_count", "consecutive_failures")
+        numbers = ("last_success_ts", "last_failure_ts")
+        values: dict = {"key": str(data.get("key", ""))}
+        for name in counts:
+            raw = data.get(name, 0)
+            if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+                raise ValueError(f"invalid count in {name}")
+            values[name] = raw
+        for name in numbers:
+            raw = data.get(name, 0.0)
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                raise ValueError(f"invalid timestamp in {name}")
+            values[name] = float(raw)
+        return cls(**values)
 
 
 class SourceHealthBook:
@@ -575,14 +675,26 @@ class SourceHealthBook:
     def __init__(self, path: Path | None = None, *, auto_load: bool = True) -> None:
         self.path = Path(path) if path else self.DEFAULT_PATH
         self._records: dict[str, SourceHealth] = {}
+        self.problems: list[str] = []
         if auto_load and self.path.exists():
+            self._load()
+
+    def _load(self) -> None:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError, UnicodeError) as exc:
+            self.problems.append(f"health history unreadable: {exc}")
+            return
+        if not isinstance(data, dict):
+            self.problems.append("health history is not a JSON object; starting fresh")
+            return
+        for key, entry in data.items():
             try:
-                data = json.loads(self.path.read_text(encoding="utf-8"))
-                for key, entry in data.items():
-                    self._records[key] = SourceHealth.from_dict(entry)
-            except (json.JSONDecodeError, OSError, TypeError):
-                # Corrupt or unreadable file - start fresh.
-                self._records = {}
+                record = SourceHealth.from_dict(entry)
+            except (TypeError, ValueError) as exc:
+                self.problems.append(f"dropped health record {key!r}: {exc}")
+                continue
+            self._records[str(key)] = record
 
     def get(self, source: Source) -> SourceHealth:
         if source.key not in self._records:
@@ -607,10 +719,37 @@ class SourceHealthBook:
 
     def save(self) -> None:
         try:
-            payload = {k: v.as_dict() for k, v in self._records.items()}
+            payload = {k: v.as_dict() for k, v in self._merged().items()}
             self.path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         except OSError:
-            pass
+            return
+
+    def _merged(self) -> dict[str, SourceHealth]:
+        merged = dict(self._records)
+        if not self.path.exists():
+            return merged
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError, UnicodeError):
+            return merged
+        if not isinstance(data, dict):
+            return merged
+        for key, entry in data.items():
+            try:
+                other = SourceHealth.from_dict(entry)
+            except (TypeError, ValueError):
+                continue
+            mine = merged.get(str(key))
+            if mine is None:
+                merged[str(key)] = other
+                continue
+            mine.successes = max(mine.successes, other.successes)
+            mine.failures = max(mine.failures, other.failures)
+            mine.last_seen_count = max(mine.last_seen_count, other.last_seen_count)
+            mine.last_success_ts = max(mine.last_success_ts, other.last_success_ts)
+            mine.last_failure_ts = max(mine.last_failure_ts, other.last_failure_ts)
+            mine.consecutive_failures = max(mine.consecutive_failures, other.consecutive_failures)
+        return merged
 
     def snapshot(self) -> dict[str, dict]:
         """Return a JSON-serializable summary for the UI / debug."""

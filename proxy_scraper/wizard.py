@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 from pathlib import Path
 
 from rich.console import Console, Group
@@ -22,6 +23,7 @@ _FORMAT_DETAILS = {
     "csv": "for spreadsheets",
     "combined": "one txt with all protocols mixed",
 }
+_PROVIDER_WINDOW = 12
 
 
 class _State:
@@ -68,7 +70,7 @@ def _summary(state: _State) -> Text:
 def _prompt_input_file(console: Console) -> Path | None:
     while True:
         raw = Prompt.ask("path to the proxy file")
-        path = Path(raw.strip())
+        path = Path(raw.strip().strip('"'))
         if path.is_file():
             return path
         console.print(f"  {path} not found", style=theme.RED)
@@ -76,23 +78,84 @@ def _prompt_input_file(console: Console) -> Path | None:
             return None
 
 
+def _numbered_providers(stats):
+    from rich.table import Table
+
+    table = Table.grid(padding=(0, 1))
+    table.add_column(style=theme.CYAN, justify="right")
+    table.add_column(style=f"bold {theme.WHITE}", no_wrap=True)
+    table.add_column(style=theme.CYAN, justify="right")
+    table.add_column(style=theme.MUTED)
+    for index, stat in enumerate(stats, 1):
+        rows = f"{stat.seen_rows:,}" if stat.known_sources else "-"
+        table.add_row(str(index), stat.name, str(len(stat.sources)), "\n".join([rows]))
+    return table
+
+
 def _providers_fallback(console: Console, stats) -> list[str] | None:
-    console.print(theme.provider_table(stats))
-    raw = Prompt.ask("numbers or names, comma separated (blank = all)", default="").strip()
-    if not raw or raw.lower() in ("all", "*"):
-        return None
-    picked: list[str] = []
-    for part in raw.split(","):
-        part = part.strip()
-        if not part:
+    console.print(theme.menu_frame("Providers", _numbered_providers(stats)))
+    while True:
+        raw = Prompt.ask("numbers or names, comma separated (blank = all)", default="").strip()
+        if raw.lower() in ("q", "back", "esc"):
+            return None
+        if not raw or raw.lower() in ("all", "*"):
+            return None
+        picked: list[str] = []
+        bad = False
+        for part in raw.split(","):
+            part = part.strip()
+            if not part:
+                continue
+            if part.isdigit():
+                index = int(part) - 1
+                if 0 <= index < len(stats):
+                    picked.append(stats[index].name)
+                else:
+                    bad = True
+            else:
+                picked.append(part)
+        if bad:
+            console.print(f"Choose a number from 1 to {len(stats)}.", style=theme.AMBER)
             continue
-        if part.isdigit():
-            index = int(part) - 1
-            if 0 <= index < len(stats):
-                picked.append(stats[index].name)
-        else:
-            picked.append(part)
-    return picked or None
+        return picked or None
+
+
+def _provider_frame(stats, selected: set[int], cursor: int) -> theme.Panel:
+    height = shutil.get_terminal_size((100, 30)).lines
+    rows = max(4, height - 10)
+    start = max(0, min(cursor - rows // 2, len(stats) - rows))
+    visible = list(enumerate(stats))[start : start + rows]
+    from rich.table import Table
+
+    table = Table(box=None, show_header=True, show_edge=False, pad_edge=False, expand=True, padding=(0, 1))
+    table.add_column("", width=2, no_wrap=True)
+    table.add_column("", width=4, no_wrap=True)
+    table.add_column("Provider", no_wrap=True)
+    table.add_column("Src", justify="right", style=theme.CYAN)
+    table.add_column("Protocols", style=theme.MUTED)
+    table.add_column("Ticked", justify="right", style=theme.AMBER)
+    for index, stat in visible:
+        active = index == cursor
+        pointer = Text("> " if active else "  ", style=theme.GREEN if active else theme.MUTED)
+        ticked = index in selected
+        mark = Text("[x] " if ticked else "[ ] ", style=theme.GREEN if ticked else theme.MUTED)
+        name = Text(stat.name, style=f"bold {theme.GREEN}" if active else theme.WHITE)
+        table.add_row(pointer, mark, name, str(len(stat.sources)), " ".join(stat.protocols), "")
+    selected_rows = sum(stat.seen_rows for i, stat in enumerate(stats) if i in selected)
+    body = Group(
+        table,
+        Text(""),
+        Text(
+            f"  {len(selected)} of {len(stats)} ticked"
+            f"   rows seen on earlier runs: {selected_rows:,} (untested)",
+            style=theme.MUTED,
+        ),
+    )
+    return theme.menu_frame(
+        "Providers",
+        body,
+        hint="up/down move   space tick/untick   a all/none   enter save   esc back",
+    )
 
 
 def _pick_providers(console: Console, state: _State) -> None:
@@ -110,26 +173,17 @@ def _pick_providers(console: Console, state: _State) -> None:
 
     cursor = 0
     selected = {i for i, s in enumerate(stats) if state.providers and s.name in state.providers}
+    if state.providers is None:
+        selected = set(range(len(stats)))
 
-    def frame() -> theme.Panel:
-        total_opt = sum(s.estimated for i, s in enumerate(stats) if i in selected)
-        body = Group(
-            theme.provider_table(stats, selected=selected, cursor=cursor),
-            Text(""),
-            Text(
-                f"  {len(selected)} ticked  {theme.glyphs()['dot']}  ~{total_opt:,} proxies last time",
-                style=theme.MUTED,
-            ),
-        )
-        return theme.menu_frame(
-            "Providers",
-            body,
-            hint="up/down move   space tick/untick   a all/none   enter save   esc back",
-        )
-
-    with reader, Live(frame(), console=console, transient=True, auto_refresh=False) as live:
+    with (
+        reader,
+        Live(
+            _provider_frame(stats, selected, cursor), console=console, transient=True, auto_refresh=False
+        ) as live,
+    ):
         while True:
-            live.update(frame(), refresh=True)
+            live.update(_provider_frame(stats, selected, cursor), refresh=True)
             key = reader.read_key()
             if key == keys.UP:
                 cursor = (cursor - 1) % len(stats)
@@ -146,7 +200,10 @@ def _pick_providers(console: Console, state: _State) -> None:
                 break
             elif key in (keys.ESCAPE, "q"):
                 return
-    state.providers = [stats[i].name for i in sorted(selected)] or None
+    if len(selected) == len(stats):
+        state.providers = None
+    else:
+        state.providers = sorted(stats[i].name for i in selected) or None
 
 
 def _pick_protocols(console: Console, state: _State) -> bool:
@@ -163,7 +220,10 @@ def _pick_protocols(console: Console, state: _State) -> bool:
     if picked is None:
         return False
     indexes = picked if isinstance(picked, list) else [picked]
-    state.protocols = [ALL_PROTOCOLS[i] for i in indexes] or list(ALL_PROTOCOLS)
+    if not indexes:
+        console.print("  Pick at least one protocol, or press Escape to go back.", style=theme.AMBER)
+        return False
+    state.protocols = [ALL_PROTOCOLS[i] for i in indexes]
     return True
 
 
@@ -181,7 +241,10 @@ def _pick_formats(console: Console, state: _State) -> bool:
     if picked is None:
         return False
     indexes = picked if isinstance(picked, list) else [picked]
-    state.formats = [_VALID_FORMATS[i] for i in indexes] or ["txt"]
+    if not indexes:
+        console.print("  Pick at least one output format, or press Escape to go back.", style=theme.AMBER)
+        return False
+    state.formats = [_VALID_FORMATS[i] for i in indexes]
     return True
 
 
@@ -213,7 +276,7 @@ def _pick_preset(console: Console, state: _State) -> bool:
     threads = IntPrompt.ask("threads", default=800)
     timeout = FloatPrompt.ask("timeout per check in seconds", default=8.0)
     max_ping = FloatPrompt.ask("max ping in ms", default=5000.0)
-    retries = IntPrompt.ask("tries (each one is 1.5s max)", default=2)
+    retries = IntPrompt.ask("retries (0 means one sample, each try is 1.5s max)", default=2)
     state.preset_values = {
         "timeout": timeout,
         "max_latency_ms": max_ping,
@@ -335,7 +398,10 @@ def run_wizard(console: Console, *, default_out_dir: Path | None = None) -> dict
                 return {"__quit__": True}
             state.input_file = path
         if state.enrich and action != "scrape":
-            console.print("Tags share addresses with external services over HTTP.", style=theme.AMBER)
+            console.print(
+                "Tags ask httpbin and ip-api over plain HTTP. Each address is sent to ip-api.",
+                style=theme.AMBER,
+            )
         if not Confirm.ask("Start now?", console=console, default=False):
             return {"__quit__": True}
         return {
